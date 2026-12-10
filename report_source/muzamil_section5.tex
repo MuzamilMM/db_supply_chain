@@ -1,0 +1,279 @@
+% ============================================================
+%  Muzamil Sajjad's report section (database): Section 5
+%    5.1 Relational schema   5.2 Normalization   5.3 DDL and constraints
+%    5.4 Stored procedures   5.5 Triggers        5.6 Views
+%    5.7 Sample data         5.8 Testing the rules
+%  Needs: \usepackage{listings,longtable,booktabs,array,graphicx,pdflscape,xcolor}
+%  and the same \lstset{...} as in muzamil_sections_preview.tex.
+%  Replaces the old Section 4 content (4.1 - 4.3) of the Milestone 1 report.
+%  Figure file: Relational_Schema_v2.png
+% ============================================================
+
+\subsection{Relational Schema}
+The ten entities of the ER model became ten tables in PostgreSQL. A foreign key is written with $\rightarrow$; the primary key of each table is underlined in the diagram. The four weak entities have composite primary keys that include the key of their owner.
+\begin{center}\small
+\begin{tabular}{@{}p{0.97\textwidth}@{}}
+\texttt{DEPARTMENT} (\underline{dept\_id}, name, monthly\_budget)\\
+\texttt{EMPLOYEE} (\underline{employee\_id}, dept\_id$\rightarrow$DEPARTMENT, name, role, email, password\_hash)\\
+\texttt{ITEM} (\underline{item\_id}, name, specs, unit, stock\_qty, reorder\_level, inspection\_days)\\
+\texttt{SUPPLIER} (\underline{supplier\_id}, name, phone, address, fbr\_registered, visit\_done, induction\_status)\\
+\texttt{INDENT} (\underline{indent\_id}, item\_id$\rightarrow$ITEM, requested\_by$\rightarrow$EMPLOYEE, qty, type, status, created\_on)\\
+\texttt{QUOTATION} (\underline{indent\_id}$\rightarrow$INDENT, \underline{supplier\_id}$\rightarrow$SUPPLIER, rfq\_no, quoted\_rate, discount, negotiated\_rate, is\_selected, quoted\_on)\\
+\texttt{PURCHASE\_\allowbreak ORDER} (\underline{po\_id}, (indent\_id, supplier\_id)$\rightarrow$QUOTATION, created\_by$\rightarrow$EMPLOYEE, qty, rate, po\_date, delivery\_due, status)\\
+\texttt{PO\_\allowbreak APPROVAL} (\underline{po\_id}$\rightarrow$PURCHASE\_ORDER, \underline{level}, approver\_id$\rightarrow$EMPLOYEE, status, acted\_on)\\
+\texttt{GOODS\_\allowbreak RECEIPT} (\underline{po\_id}$\rightarrow$PURCHASE\_ORDER, \underline{grn\_seq}, confirmed\_by$\rightarrow$EMPLOYEE, received\_qty, accepted\_qty, rejected\_qty, received\_on, inspection\_due\_on, status)\\
+\texttt{INVOICE} (\underline{po\_id}$\rightarrow$PURCHASE\_ORDER, \underline{invoice\_no}, booked\_by$\rightarrow$EMPLOYEE, amount, invoice\_date, status, paid\_on)
+\end{tabular}
+\end{center}
+The pair (indent\_id, supplier\_id) of \texttt{PURCHASE\_\allowbreak ORDER} is one composite foreign key to \texttt{QUOTATION} (rule BR6), so an order can only name a supplier who quoted for that indent. Figure~\ref{fig:schema} shows the same schema as a diagram.
+
+\begin{landscape}
+\begin{figure}[p]
+\centering
+\includegraphics[width=0.95\linewidth,height=0.78\textheight,keepaspectratio]{Relational_Schema_v2.png}
+\caption{Relational schema of the Procure-to-Stock Management System (arrows point from a foreign key to the table it references; primary keys are underlined).}
+\label{fig:schema}
+\end{figure}
+\end{landscape}
+
+\subsection{Normalization up to 3NF}
+\begin{itemize}
+\item \textbf{1NF.} Every attribute is atomic and every table has a primary key. Repeating groups are separate rows: many quotations per indent, four approval levels per order, many receipts and invoices per order.
+\item \textbf{2NF.} In the tables with composite keys (\texttt{QUOTATION}, \texttt{PO\_\allowbreak APPROVAL}, \texttt{GOODS\_\allowbreak RECEIPT}, \texttt{INVOICE}) every non-key attribute depends on the whole key. For example, \texttt{approver\_\allowbreak id} depends on both the order and the level, and \texttt{rfq\_\allowbreak no} identifies one (indent, supplier) quotation. All other tables have a single-column key, so partial dependencies cannot occur.
+\item \textbf{3NF.} Descriptive data is stored once, in its own table: department name and budget only in \texttt{DEPARTMENT}, item specification and unit only in \texttt{ITEM}, supplier details and eligibility only in \texttt{SUPPLIER}. No non-key attribute depends on another non-key attribute, except for the deliberate exceptions below.
+\end{itemize}
+\textbf{Deliberate exceptions (stored for control and reporting).}
+\begin{itemize}
+\item \texttt{PURCHASE\_\allowbreak ORDER.rate} copies the negotiated rate of the selected quotation. It is a snapshot, so a later change to a quotation cannot alter an order that was already approved. The trigger T4 fills it, so it can never disagree with the quotation at creation time.
+\item \texttt{GOODS\_\allowbreak RECEIPT.rejected\_\allowbreak qty} can be calculated (received minus accepted). It is stored because it is read often, and the constraint \texttt{CHECK (received\_\allowbreak qty = accepted\_\allowbreak qty + rejected\_\allowbreak qty)} keeps it consistent once the receipt is posted.
+\item \texttt{GOODS\_\allowbreak RECEIPT.inspection\_\allowbreak due\_\allowbreak on} equals \texttt{received\_\allowbreak on} plus \texttt{ITEM.inspection\_\allowbreak days}. It is stored because the inspection deadline is read very often (to decide when a receipt posts automatically) and because the item's inspection days may change later, while the deadline that applied on arrival must stay the same. Trigger T9 sets it at insert and trigger T10 stops it from being changed.
+\item \texttt{QUOTATION.negotiated\_\allowbreak rate} is the final rate agreed with the supplier. It is entered by the purchaser and is not derived from \texttt{quoted\_\allowbreak rate} and \texttt{discount}, because the two may differ through rounding or a flat concession. It is controlled by \texttt{CHECK (negotiated\_\allowbreak rate > 0 AND negotiated\_\allowbreak rate <= quoted\_\allowbreak rate)}.
+\end{itemize}
+
+\subsection{DDL and Constraints}
+The full script is \texttt{procure\_\allowbreak to\_\allowbreak stock.sql}. It drops and recreates everything, so it can be run again at any time. It contains 10 tables, 2 helper functions, 14 triggers, 10 stored procedures, 7 views, 10 indexes and the sample data. The tables carry 10 primary keys, 13 foreign keys, 2 unique constraints, one case-insensitive unique index and 29 check constraints, besides the NOT NULL and DEFAULT clauses.
+\begin{longtable}{@{}p{2.6cm}p{4.3cm}p{8.4cm}@{}}
+\toprule
+\textbf{Kind} & \textbf{Where} & \textbf{Purpose} \\ \midrule \endhead
+Primary key & every table; composite on the four weak entities & Identifies a row. \texttt{(indent\_\allowbreak id, supplier\_\allowbreak id)} allows one quotation per supplier per indent; \texttt{(po\_\allowbreak id, level)}, \texttt{(po\_\allowbreak id, grn\_\allowbreak seq)} and \texttt{(po\_\allowbreak id, invoice\_\allowbreak no)} number the dependent rows inside an order (BR4, BR9, BR11). \\
+Foreign key & all relationships & Keeps references valid. The composite key \texttt{purchase\_\allowbreak order} $\rightarrow$ \texttt{quotation} enforces BR6; \texttt{po\_\allowbreak approval} and \texttt{quotation} cascade on delete of their parent. \\
+Unique & \texttt{department.name}, \texttt{lower(employee.email)}, \texttt{quotation.rfq\_\allowbreak no} & One RFQ number per quotation (BR4); one case-insensitive login e-mail per employee. \\
+Check (values) & status, role, type and level columns & Limits values to the allowed lists, for example the four PO approval levels and the nine employee roles. \\
+Check (numbers) & qty, rate, budget, stock, discount & Quantities and rates must be positive, stock cannot go negative, discount is 0 to 100 percent. \\
+Check (rules) & \texttt{quotation}, \texttt{goods\_\allowbreak receipt}, \texttt{invoice}, \texttt{po\_\allowbreak approval}, \texttt{purchase\_\allowbreak order} & Negotiated rate not above quoted rate; received = accepted + rejected (BR9); paid status needs a paid date (BR11); an approval row is pending without approver or acted with one; delivery due date not before the PO date. \\
+Index & foreign keys, status columns, \texttt{lower(employee.email)} & Speeds up joins and status filters; enforces case-insensitive e-mail uniqueness. \\
+\bottomrule
+\end{longtable}
+Selected statements from the script:
+\begin{lstlisting}
+CREATE TABLE quotation (
+    indent_id        INT           NOT NULL REFERENCES indent(indent_id) ON DELETE CASCADE,
+    supplier_id      INT           NOT NULL REFERENCES supplier(supplier_id),
+    rfq_no           VARCHAR(30)   NOT NULL UNIQUE,
+    quoted_rate      NUMERIC(12,2) NOT NULL CHECK (quoted_rate > 0),
+    discount         NUMERIC(5,2)  NOT NULL DEFAULT 0 CHECK (discount BETWEEN 0 AND 100),
+    negotiated_rate  NUMERIC(12,2),
+    is_selected      BOOLEAN       NOT NULL DEFAULT FALSE,
+    quoted_on        DATE          NOT NULL DEFAULT CURRENT_DATE,
+    PRIMARY KEY (indent_id, supplier_id),
+    CHECK (negotiated_rate IS NULL OR (negotiated_rate > 0 AND negotiated_rate <= quoted_rate))
+);
+\end{lstlisting}
+
+The composite foreign key that ties an order to a quotation of the same indent and supplier (BR6):
+\begin{lstlisting}
+ALTER TABLE purchase_order
+    ADD CONSTRAINT fk_po_quotation
+    FOREIGN KEY (indent_id, supplier_id) REFERENCES quotation(indent_id, supplier_id);
+\end{lstlisting}
+
+Approval rows, receipts and invoices carry the rules as check constraints:
+\begin{lstlisting}
+CREATE TABLE po_approval (
+    po_id        INT         NOT NULL REFERENCES purchase_order(po_id) ON DELETE CASCADE,
+    level        SMALLINT    NOT NULL CHECK (level BETWEEN 1 AND 4),
+    approver_id  INT         REFERENCES employee(employee_id),
+    status       VARCHAR(10) NOT NULL DEFAULT 'pending'
+                 CHECK (status IN ('pending','approved','rejected')),
+    acted_on     TIMESTAMP,
+    PRIMARY KEY (po_id, level),
+    CHECK ( (status = 'pending'  AND approver_id IS NULL     AND acted_on IS NULL)
+         OR (status <> 'pending' AND approver_id IS NOT NULL AND acted_on IS NOT NULL) )
+);
+\end{lstlisting}
+\begin{lstlisting}
+CREATE TABLE goods_receipt (
+    po_id              INT           NOT NULL REFERENCES purchase_order(po_id),
+    grn_seq            INT           NOT NULL,
+    confirmed_by       INT           REFERENCES employee(employee_id),
+    received_qty       NUMERIC(12,2) NOT NULL CHECK (received_qty > 0),
+    accepted_qty       NUMERIC(12,2) NOT NULL DEFAULT 0 CHECK (accepted_qty >= 0),
+    rejected_qty       NUMERIC(12,2) NOT NULL DEFAULT 0 CHECK (rejected_qty >= 0),
+    received_on        DATE          NOT NULL DEFAULT CURRENT_DATE,
+    inspection_due_on  DATE,
+    status             VARCHAR(20)   NOT NULL DEFAULT 'pending_inspection'
+                       CHECK (status IN ('pending_inspection','posted','rejected')),
+    PRIMARY KEY (po_id, grn_seq),
+    CHECK (status = 'pending_inspection' OR received_qty = accepted_qty + rejected_qty),
+    CHECK (status <> 'pending_inspection' OR (accepted_qty = 0 AND rejected_qty = 0)),
+    CHECK (status <> 'rejected' OR accepted_qty = 0)
+);
+\end{lstlisting}
+\begin{lstlisting}
+CREATE TABLE invoice (
+    po_id         INT           NOT NULL REFERENCES purchase_order(po_id),
+    invoice_no    VARCHAR(40)   NOT NULL,
+    booked_by     INT           NOT NULL REFERENCES employee(employee_id),
+    amount        NUMERIC(14,2) NOT NULL CHECK (amount > 0),
+    invoice_date  DATE          NOT NULL DEFAULT CURRENT_DATE,
+    status        VARCHAR(10)   NOT NULL DEFAULT 'submitted'
+                  CHECK (status IN ('submitted','verified','paid')),
+    paid_on       DATE,
+    PRIMARY KEY (po_id, invoice_no),
+    CHECK ((status = 'paid') = (paid_on IS NOT NULL))
+);
+\end{lstlisting}
+
+\subsection{Stored Procedures}
+The application never changes state with plain INSERT or UPDATE statements for the purchase flow. Every step calls one of ten stored procedures (PL/pgSQL functions) with \texttt{SELECT sp\_\allowbreak ...(...)}, and the triggers of Section~5.5 run inside them. This keeps all business rules in one place, the database.
+\begin{longtable}{@{}p{0.9cm}p{4.3cm}p{6.3cm}p{3.6cm}@{}}
+\toprule
+\textbf{No.} & \textbf{Procedure} & \textbf{Purpose} & \textbf{Used on screen} \\ \midrule \endhead
+P1 & \texttt{sp\_\allowbreak create\_\allowbreak po} & Marks the chosen quotation as selected and creates the order from it; the rate is copied from the negotiated rate and the four approval levels start. Returns the new \texttt{po\_\allowbreak id}. & Purchase Orders \\
+P2 & \texttt{sp\_\allowbreak approve\_\allowbreak po} & Approves or rejects one approval level of an order. & Approvals \\
+P3 & \texttt{sp\_\allowbreak send\_\allowbreak po} & Sends a fully approved order to the supplier with its delivery due date. & Purchase Orders \\
+P4 & \texttt{sp\_\allowbreak cancel\_\allowbreak po} & Cancels an order before any goods arrive; only the CSCO may do it. & Purchase Orders \\
+P5 & \texttt{sp\_\allowbreak receive\_\allowbreak goods} & Records a delivery at the gate and returns its receipt number. & Goods Receipt \\
+P6 & \texttt{sp\_\allowbreak confirm\_\allowbreak receipt} & The user confirms inspection with accepted and rejected quantities; the receipt is posted (or rejected when nothing is accepted). & Goods Receipt \\
+P7 & \texttt{sp\_\allowbreak auto\_\allowbreak post\_\allowbreak receipts} & Posts every receipt whose inspection window has ended (BR10) and returns how many were posted. The server runs it every hour. & Goods Receipt, server timer \\
+P8 & \texttt{sp\_\allowbreak issue\_\allowbreak item} & Issues stock from the store; refuses more than the stock available. A fall to the reorder level raises a reorder indent. & Items and Stock \\
+P9 & \texttt{sp\_\allowbreak book\_\allowbreak invoice} & Finance books a supplier invoice against an order. & Invoices \\
+P10 & \texttt{sp\_\allowbreak set\_\allowbreak invoice\_\allowbreak status} & Moves an invoice to verified and then to paid. & Invoices \\
+\bottomrule
+\end{longtable}
+Two helper functions support them: \texttt{fn\_\allowbreak min\_\allowbreak quotes(value)} gives the minimum number of quotations for an order of that value (2 below 100\,000, otherwise 3; the threshold is our assumption and is changed in this one place), and \texttt{fn\_\allowbreak dept\_\allowbreak spend(dept, month, exclude\_\allowbreak po)} gives the value already committed by a department in a month, which the budget check uses. Procedure P1 as an example:
+\begin{lstlisting}
+CREATE OR REPLACE FUNCTION sp_create_po(p_indent INT, p_supplier INT, p_qty NUMERIC,
+                                        p_created_by INT, p_po_date DATE DEFAULT CURRENT_DATE)
+RETURNS INT LANGUAGE plpgsql AS $$
+DECLARE v_po INT;
+BEGIN
+    UPDATE quotation SET is_selected = TRUE
+     WHERE indent_id = p_indent AND supplier_id = p_supplier;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'Supplier % has no quotation for indent %', p_supplier, p_indent;
+    END IF;
+    INSERT INTO purchase_order (indent_id, supplier_id, created_by, qty, rate, po_date)
+    VALUES (p_indent, p_supplier, p_created_by, p_qty, 1, p_po_date)
+    RETURNING po_id INTO v_po;
+    RETURN v_po;
+END $$;
+\end{lstlisting}
+
+\subsection{Triggers}
+Fourteen triggers enforce business rules BR1 to BR12 inside the database, so a rule cannot be bypassed by any application or by a direct SQL statement. A trigger that rejects an action raises an exception whose text names the rule; the application shows it to the user unchanged.
+\begin{longtable}{@{}p{0.9cm}p{4.1cm}p{3.0cm}p{5.1cm}p{1.6cm}@{}}
+\toprule
+\textbf{No.} & \textbf{Trigger} & \textbf{Table and event} & \textbf{What it does} & \textbf{Rule} \\ \midrule \endhead
+T1 & \texttt{trg\_\allowbreak indent\_\allowbreak check} & indent, before insert & Only a department coordinator raises an indent (the store may raise a reorder indent). & BR2 \\
+T2 & \texttt{trg\_\allowbreak quotation\_\allowbreak check} & quotation, before insert / update of supplier & Only suppliers that are induction-approved, FBR registered and visited may quote; no quotation for a rejected indent. & BR3 \\
+T3 & \texttt{trg\_\allowbreak quotation\_\allowbreak after} & quotation, after insert & The first quotation moves the indent from open to quoted. & --- \\
+T4 & \texttt{trg\_\allowbreak po\_\allowbreak before\_\allowbreak insert} & purchase\_order, before insert & Only a purchaser creates an order; it needs a selected quotation with a negotiated rate and an eligible supplier; copies the rate; checks the minimum number of quotations; keeps the total ordered quantity within the indent quantity. & BR3--BR6, BR12 \\
+T5 & \texttt{trg\_\allowbreak po\_\allowbreak after\_\allowbreak insert} & purchase\_order, after insert & Creates the four approval rows and marks the indent as po\_created. & BR7 \\
+T6 & \texttt{trg\_\allowbreak po\_\allowbreak status\_\allowbreak guard} & purchase\_order, before update & Controls the status life cycle: approved only with four approvals, sent only from approved and with a delivery date, partial or closed only from sent, no cancellation after receipts, order terms frozen after approval starts. & BR7, BR8 \\
+T7 & \texttt{trg\_\allowbreak approval\_\allowbreak check} & po\_approval, before update & Levels in order; the right role at each level; the creator cannot approve; level 3 must be the GM of the requesting department; budget check before level 3 approves. & BR1, BR7 \\
+T8 & \texttt{trg\_\allowbreak approval\_\allowbreak after} & po\_approval, after update & Level 4 approved makes the order approved; any rejection rejects the order and returns the indent to quoted. & BR7 \\
+T9 & \texttt{trg\_\allowbreak receipt\_\allowbreak before\_\allowbreak insert} & goods\_receipt, before insert & Goods only against a sent order; numbers the receipt; sets the inspection due date; refuses a total above the ordered quantity. & BR9, BR10 \\
+T10 & \texttt{trg\_\allowbreak receipt\_\allowbreak before\_\allowbreak update} & goods\_receipt, before update & A posted receipt cannot change; a receipt is posted only with the user's confirmation, or after the inspection window has ended. & BR10 \\
+T11 & \texttt{trg\_\allowbreak receipt\_\allowbreak after\_\allowbreak update} & goods\_receipt, after update & A posted receipt adds the accepted quantity to stock and sets the order to partial or closed. & BR9, BR10 \\
+T12 & \texttt{trg\_\allowbreak item\_\allowbreak reorder} & item, after update of stock & When stock falls to the reorder level and no purchase is in progress, raises a reorder indent. & BR10 \\
+T13 & \texttt{trg\_\allowbreak invoice\_\allowbreak before\_\allowbreak insert} & invoice, before insert & Only Finance books invoices, and only for an order with accepted goods. & BR11, BR12 \\
+T14 & \texttt{trg\_\allowbreak invoice\_\allowbreak before\_\allowbreak update} & invoice, before update & Status moves only submitted, verified, paid; identity and amount are frozen; sets the paid date. & BR11 \\
+\bottomrule
+\end{longtable}
+Trigger T13 as an example:
+\begin{lstlisting}
+CREATE OR REPLACE FUNCTION trg_invoice_before_insert() RETURNS TRIGGER LANGUAGE plpgsql AS $$
+DECLARE v_role TEXT; v_accepted NUMERIC;
+BEGIN
+    SELECT role INTO v_role FROM employee WHERE employee_id = NEW.booked_by;
+    IF v_role IS DISTINCT FROM 'finance' THEN
+        RAISE EXCEPTION 'Only Finance can book an invoice (BR12)';
+    END IF;
+    SELECT COALESCE(SUM(accepted_qty), 0) INTO v_accepted
+      FROM goods_receipt WHERE po_id = NEW.po_id AND status = 'posted';
+    IF v_accepted <= 0 THEN
+        RAISE EXCEPTION 'PO % has no accepted goods yet; an invoice cannot be booked (BR11)', NEW.po_id;
+    END IF;
+    NEW.status  := 'submitted';
+    NEW.paid_on := NULL;
+    RETURN NEW;
+END $$;
+CREATE TRIGGER trg_invoice_before_insert BEFORE INSERT ON invoice
+    FOR EACH ROW EXECUTE FUNCTION trg_invoice_before_insert();
+\end{lstlisting}
+
+\paragraph{Concurrency.} Two users can act at the same moment, so the triggers take row locks (\texttt{SELECT ... FOR NO KEY UPDATE}) before they read and then write. The purchase order is locked while a receipt is numbered or confirmed and while an invoice is booked; the indent while an order is created from it; the order and the requesting department while an approval is checked against the budget. Stock issue already locks the item row (\texttt{sp\_issue\_item}). The second transaction waits for the first to finish and then sees its result. In a test with two simultaneous deliveries on one order, the old script failed with a duplicate receipt number; with the lock both are saved with different numbers.
+
+\subsection{Views}
+Seven views give the screens and reports ready-made answers, so the application does not repeat complex joins.
+\begin{longtable}{@{}p{1.0cm}p{4.0cm}p{6.5cm}p{3.5cm}@{}}
+\toprule
+\textbf{No.} & \textbf{View} & \textbf{Purpose} & \textbf{Used on screen} \\ \midrule \endhead
+V1 & \texttt{v\_\allowbreak po\_\allowbreak summary} & One row per order with item, supplier, department, value, approvals done, accepted and awaiting quantity and invoiced amount. & Purchase Orders \\
+V2 & \texttt{v\_\allowbreak supplier\_\allowbreak performance} & Orders, on-time and late deliveries and on-time percentage per supplier against the delivery due date (BR8). & Reports \\
+V3 & \texttt{v\_\allowbreak department\_\allowbreak spend} & Monthly budget, spend this month and remaining budget per department (BR1). & Reports \\
+V4 & \texttt{v\_\allowbreak negotiation\_\allowbreak savings} & Savings percentage of each negotiated quotation against the 8\% target (BR5). & Quotations, Reports \\
+V5 & \texttt{v\_\allowbreak low\_\allowbreak stock} & Items at or below their reorder level. & Dashboard, Items and Stock \\
+V6 & \texttt{v\_\allowbreak pending\_\allowbreak inspection} & Receipts waiting for inspection with the days left in the window (BR10). & Dashboard, Goods Receipt \\
+V7 & \texttt{v\_\allowbreak overdue\_\allowbreak indents} & Indents waiting without an order: reorder indents over 3 days, new indents over 15 days. & Reports \\
+\bottomrule
+\end{longtable}
+
+\subsection{Sample Data}
+The script loads fictional data to test the application. Dates are relative to the day the script is run. The purchase orders were created through the stored procedures, so every trigger rule was applied to the sample data too.
+\begin{center}
+\begin{tabular}{lrp{9.5cm}}
+\toprule
+\textbf{Table} & \textbf{Rows} & \textbf{Content} \\ \midrule
+department & 6 & Supply Chain, Mechanical, Electrical, Production, Finance, Stores, each with a monthly budget \\
+employee & 14 & One or more of every role: coordinators, purchasers, line manager, GM, department GMs, CSCO, store, finance, admin \\
+item & 8 & Hex screw, IC controller, zipper, bearing, hydraulic oil, V-belt, sewing needle, contactor, with stock, reorder level and inspection days (5 for the IC) \\
+supplier & 9 & Seven eligible suppliers, one pending induction (not FBR registered, not visited) and one blocked, to test BR3 \\
+indent & 7 & Open, quoted, with a purchase order, and rejected \\
+quotation & 12 & Two or three per indent; negotiated rates both above and below the 8\% target \\
+purchase\_order & 4 & See below \\
+po\_approval & 16 & Four levels for each of the four orders \\
+goods\_receipt & 4 & Posted, rejected-in-part and waiting for inspection \\
+invoice & 2 & One paid, one submitted \\
+\bottomrule
+\end{tabular}
+\end{center}
+The four orders cover every stage of the purchase flow:
+\begin{center}
+\begin{tabular}{clp{9.2cm}}
+\toprule
+\textbf{PO} & \textbf{Item} & \textbf{Situation} \\ \midrule
+1 & Hex screw & Complete cycle: four approvals, delivered on time, 1\,000 pieces accepted, invoice verified and paid; order closed. \\
+2 & IC controller & Partial delivery: 100 received, 95 accepted and 5 rejected; a second delivery of 100 still in inspection; invoice for the accepted part submitted. \\
+3 & Zipper & Supplier delivered only 2\,500 of 5\,000 pieces and late; the receipt was posted automatically after the inspection window. \\
+4 & Bearing & Waiting at approval level 3 (department GM) after the first two levels approved. \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\subsection{Testing the Rules}
+The script \texttt{test\_\allowbreak rules.sql} tries to break each rule and prints PASS when the database blocks the action. It runs inside a transaction that is rolled back, so the sample data stays unchanged. It contains 40 checks: invoice above the accepted value, wrong role, ineligible supplier, too few quotations, order for a supplier who did not quote, approval out of order, approval by the wrong department's GM, budget exceeded, sending an unapproved order, receiving more than ordered, posting a receipt without confirmation, paying an unverified invoice, negative stock, and the automatic reorder and automatic posting. All 40 pass. Examples of the output:
+\begin{lstlisting}
+PASS  BR3  supplier not FBR registered / not inducted cannot quote -> Supplier 5 is
+      not eligible: it must be induction-approved, FBR registered and visited (BR3)
+PASS  BR7  approving level 4 before level 3 -> Earlier approval levels must be
+      approved first (BR7)
+PASS  BR1  PO above the department monthly budget -> Department budget exceeded:
+      committed 0 + this PO 16400.0000 is above the monthly budget 1000.00 (BR1)
+PASS  BR9  total received above the ordered quantity -> Total received would exceed
+      the ordered quantity: 195.00 counted + 150.00 new > 200.00 ordered (BR9)
+PASS  BR11 invoice cannot be paid before it is verified -> Invoice cannot move from
+      submitted to paid; it must be verified before it is paid (BR11)
+\end{lstlisting}
+The application has its own test (\texttt{npm test}, 39 checks) that runs the same rules through the API.

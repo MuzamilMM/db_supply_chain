@@ -1,0 +1,7 @@
+% ============================================================
+\section{Screen-by-Screen Functionality and SQL Queries}
+For every screen this section gives its purpose, the actions a user can take and how the user navigates to and from it, followed by the SQL statements the application sends to PostgreSQL with their purpose and the CRUD operation they perform. The SQL statements are taken directly from the code (\texttt{src/queries.js}). \texttt{\$1}, \texttt{\$2}, \ldots\ are the values supplied by the user or by the logged-in employee. Statements of the form \texttt{SELECT sp\_\ldots} call a stored procedure written by the database team; the triggers described in Section~5 run inside them.
+
+The table below summarises which operations each screen performs.
+
+\input{queries_for_report}

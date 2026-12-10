@@ -1,0 +1,274 @@
+% ============================================================
+%  Ajeet Kumar's report sections (frontend): Section 6 additions
+%    6.x User interface design, role menus, wireframes, user-flow diagram
+%  Needs: \usepackage{tikz,booktabs,tabularx,xcolor}
+%         \usetikzlibrary{arrows.meta,positioning,calc,fit}
+%  These subsections go into Section 6 after Umair's subsections.
+% ============================================================
+
+% ---------- helpers for the wireframes (names start with wf) ----------
+\newcommand{\wfsize}{\fontsize{6.5}{7.5}\selectfont}
+\tikzset{
+  wf/.style={draw=black!70, line width=0.4pt},
+  wftxt/.style={font=\wfsize, anchor=west, inner sep=1pt},
+  wfbtn/.style={draw=black!70, fill=gray!12, rounded corners=1.5pt, inner sep=2.2pt, font=\wfsize, anchor=west},
+  wfprim/.style={draw=black!80, fill=black!75, text=white, rounded corners=1.5pt, inner sep=2.2pt, font=\wfsize, anchor=west},
+  wfbox/.style={draw=black!50, fill=white, inner sep=2.5pt, font=\wfsize, anchor=west, align=left},
+  wfchip/.style={draw=black!50, fill=gray!15, rounded corners=3pt, inner sep=1.5pt, font=\wfsize, anchor=west},
+}
+\newcommand{\wfshell}[3]{%
+  \draw[wf, fill=white] (0,0) rectangle (12,6.4);
+  \fill[black!78] (0,0) rectangle (2.5,6.4);
+  \node[wftxt, text=white, font=\fontsize{6.8}{8}\selectfont\bfseries] at (0.1,6.05) {Procure-to-Stock};
+  \foreach \m [count=\i] in {#1} {%
+    \ifnum\i=#2 \fill[black!45] (0.06,5.83-0.4*\i) rectangle (2.44,6.17-0.4*\i); \fi
+    \node[wftxt, text=white] at (0.16,6.0-0.4*\i) {\m};}
+  \node[wftxt, text=white!80!black, align=left] at (0.12,0.5) {#3};
+}
+\newcommand{\wfhead}[2]{%
+  \node[wftxt, font=\fontsize{9}{10}\selectfont\bfseries] at (2.7,6.0) {#1};
+  \node[wftxt, text=black!60] at (2.7,5.62) {#2};}
+\newcommand{\wfthead}[2]{%
+  \fill[black!12] (2.7,#1-0.17) rectangle (11.85,#1+0.17);
+  \foreach \x/\t in {#2} {\node[wftxt, font=\wfsize\bfseries] at (\x,#1) {\t};}}
+\newcommand{\wfrow}[2]{%
+  \draw[black!25] (2.7,#1-0.21) -- (11.85,#1-0.21);
+  \foreach \x/\t in {#2} {\node[wftxt] at (\x,#1) {\t};}}
+\newcommand{\wfb}[3]{\node[wfbtn] at (#1,#2) {#3};}
+\newcommand{\wfp}[3]{\node[wfprim] at (#1,#2) {#3};}
+\newcommand{\wfc}[3]{\node[wfchip] at (#1,#2) {#3};}
+\newcommand{\wfdd}[4]{\node[wfbox, text width=\dimexpr#3cm-5pt\relax] at (#1,#2) {#4 \hfill $\vee$};}
+\newcommand{\wfin}[4]{\node[wfbox, text width=\dimexpr#3cm-5pt\relax] at (#1,#2) {\textcolor{black!45}{#4}};}
+\newcommand{\wflabel}[3]{\node[wftxt, font=\wfsize\bfseries] at (#1,#2) {#3};}
+\newcommand{\wfmodal}[5]{%
+  \draw[wf, fill=white, line width=0.8pt] (#1,#2) rectangle (#3,#4);
+  \node[wftxt, font=\fontsize{7.5}{8}\selectfont\bfseries] at (#1+0.15,#4-0.28) {#5};
+  \draw[black!30] (#1,#4-0.5) -- (#3,#4-0.5);}
+\newcommand{\wfuser}[3]{#1\\{}#2\\{}#3\\{}[Sign out]}
+
+\subsection{User Interface Design}
+The user interface is a React single-page application. It never talks to PostgreSQL directly; every action is a request to the Express API of Section~6.1, sent with the signed login token in the \texttt{Authorization} header. The design follows the findings of the interview with the supply chain executive at Yunus Textile Mills, where each department sees only its own screens.
+
+\begin{itemize}
+ \item \textbf{One menu per role.} After login the left menu lists only the screens the employee's role needs (Table~\ref{tab:rolemenus}). Buttons are shown only when the role may use them (for example, only the purchaser sees \emph{Create order}). This is for convenience; the API and the database triggers still enforce every rule.
+ \item \textbf{Business-rule messages are shown as they are.} When a trigger refuses an action (for example approving level~4 before level~3, BR7), the message from the database, including its rule number, appears in a red box in the form or as a message at the bottom of the screen.
+ \item \textbf{Status chips carry text and colour.} Each indent, order, receipt and invoice shows its status as a labelled chip (for example \emph{in approval}, \emph{pending inspection}, \emph{paid}), so the state is clear without relying on colour alone.
+ \item \textbf{Guidance where a rule applies.} The quotation form shows how many quotations an order of that value needs (2, or 3 from Rs~100,000, BR4); the saving against the 8\% target is shown beside each negotiated rate (BR5); the approval screen shows the department's remaining monthly budget (BR1); the inspection form shows the rejected quantity as received minus accepted (BR9).
+ \item \textbf{Numbers and dates.} Decimals arrive from the API as text and are converted with \texttt{Number()}; money is shown as Rs with thousands separators and dates as day--month--year.
+\end{itemize}
+
+\begin{table}[htbp]
+\centering\small
+\caption{Screens available to each role (menu after login).}\label{tab:rolemenus}
+\begin{tabularx}{\textwidth}{l X}
+\toprule
+\textbf{Role} & \textbf{Screens in the menu}\\
+\midrule
+Department coordinator & Dashboard, Indents, Purchase orders, Goods receipt, Items and stock, Reports\\
+Purchaser & Dashboard, Indents, Quotations, Purchase orders, Goods receipt, Invoices, Items and stock, Suppliers, Reports\\
+Line manager, General manager, Department GM, CSCO & Dashboard, Indents, Quotations, Purchase orders, \textbf{Approvals}, Items and stock, Reports (Suppliers for line manager and CSCO; Invoices for CSCO)\\
+Store / inspection & Dashboard, Indents, Purchase orders, Goods receipt, Items and stock, Reports\\
+Finance & Dashboard, Indents, Purchase orders, Invoices, Items and stock, Reports\\
+Administrator & all screens, including Departments and Employees\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Wireframes}
+Figures~\ref{fig:wf-login} to~\ref{fig:wf-reports} are low-fidelity wireframes of the screens. Grey boxes are buttons, dark boxes are the main action of the screen, and the dark panel on the left is the role menu. Each wireframe shows the menu of the role that uses the screen most. Screens that share one layout (Items, Suppliers, Departments, Employees) are shown together in Figure~\ref{fig:wf-master}.
+
+\begin{figure}[htbp]\centering
+\begin{tikzpicture}[scale=1.2, transform shape]
+  \draw[wf, fill=black!78] (0,0) rectangle (12,6.4);
+  \node[wftxt, text=white, font=\fontsize{14}{15}\selectfont\bfseries] at (0.6,4.9) {Procure-to-Stock};
+  \node[wftxt, text=white!85!black, text width=5cm] at (0.6,4.0) {One record of every purchase: who asked for it, who quoted, who approved, what arrived and what was paid.};
+  \foreach \s [count=\i] in {Indent,Quotation,Purchase order,Approval,Goods receipt,Invoice} {%
+    \pgfmathtruncatemacro{\cc}{mod(\i-1,2)}\pgfmathtruncatemacro{\rr}{floor((\i-1)/2)}
+    \node[wfchip, text=white, draw=white!60, fill=none] at (0.6+2.3*\cc, 2.9-0.55*\rr) {\s};}
+  \draw[wf, fill=gray!10] (6.6,1.1) rectangle (11.4,5.3);
+  \wflabel{6.85}{4.9}{Sign in}
+  \wflabel{6.85}{4.3}{E-mail}
+  \wfin{6.85}{3.85}{4.3}{name@example.com}
+  \wflabel{6.85}{3.25}{Password}
+  \wfin{6.85}{2.8}{4.3}{********}
+  \wfp{6.85}{1.8}{\hspace{1.6cm}Sign in\hspace{1.6cm}}
+\end{tikzpicture}
+\caption{Login screen. The employee enters an e-mail and password; after a successful login, the signed token is sent with each request.}\label{fig:wf-login}
+\end{figure}
+
+\begin{figure}[htbp]\centering
+\begin{tikzpicture}[scale=1.2, transform shape]
+  \wfshell{Dashboard,Indents,Purchase orders,Goods receipt,Items and stock,Reports}{1}{\wfuser{Farhan Ali}{Dept coordinator}{Mechanical}}
+  \wfhead{Good day, Farhan}{Work waiting at each stage of the purchase flow.}
+  \foreach \n/\t [count=\i] in {2/Indents waiting for quotations,1/Orders in approval,0/Approved orders ready to send,2/Orders awaiting delivery,1/Receipts waiting for inspection,1/Items at or below reorder level,1/Invoices not yet paid} {%
+    \pgfmathtruncatemacro{\c}{mod(\i-1,3)}\pgfmathtruncatemacro{\r}{floor((\i-1)/3)}
+    \draw[wf, fill=white] (2.7+3.1*\c,4.0-1.5*\r) rectangle (5.6+3.1*\c,5.3-1.5*\r);
+    \node[font=\fontsize{13}{14}\selectfont\bfseries, anchor=west] at (2.85+3.1*\c,4.95-1.5*\r) {\n};
+    \node[wftxt, text=black!65, text width=2.5cm, anchor=north west] at (2.85+3.1*\c,4.6-1.5*\r) {\t};}
+\end{tikzpicture}
+\caption{Dashboard. Seven cards count the work waiting at each stage of the flow (data from the dashboard query). Each card opens the screen where that work is done.}\label{fig:wf-dash}
+\end{figure}
+
+\begin{figure}[htbp]\centering
+\begin{tikzpicture}[scale=1.2, transform shape]
+  \wfshell{Dashboard,Indents,Purchase orders,Goods receipt,Items and stock,Reports}{2}{\wfuser{Farhan Ali}{Dept coordinator}{Mechanical}}
+  \wfhead{Indents}{Purchase requests of Mechanical.}
+  \wfdd{7.9}{5.95}{2.1}{All statuses} \wfp{10.2}{5.95}{New indent}
+  \wfthead{4.85}{2.8/No.,3.3/Item,4.8/Quantity,6.0/Status,7.3/Requested,8.7/Quotes,9.6/Actions}
+  \wfrow{4.4}{2.8/\#8,3.3/Contactor,4.8/50 pcs,7.3/Farhan Ali,8.7/0}  \wfc{6.0}{4.4}{open}  \wfb{9.6}{4.4}{Edit} \wfb{10.25}{4.4}{Withdraw}
+  \wfrow{3.95}{2.8/\#4,3.3/Bearing,4.8/20 pcs,7.3/Farhan Ali,8.7/2}  \wfc{6.0}{3.95}{po created}
+  \wfrow{3.5}{2.8/\#5,3.3/Hyd. Oil,4.8/4 drum,7.3/Farhan Ali,8.7/0}  \wfc{6.0}{3.5}{open}  \wfb{9.6}{3.5}{Edit} \wfb{10.25}{3.5}{Withdraw}
+  \wfmodal{5.6}{0.25}{11.6}{2.95}{New indent}
+  \wflabel{5.8}{2.0}{Item} \wfdd{6.95}{2.0}{4.4}{Choose an item}
+  \wflabel{5.8}{1.45}{Quantity} \wfin{6.95}{1.45}{1.8}{0}
+  \wfb{8.8}{0.6}{Cancel} \wfp{9.7}{0.6}{Save indent}
+\end{tikzpicture}
+\caption{Indents screen (coordinator). The list shows item, quantity, type, status and quotation count. \emph{New indent} opens a form (shown); \emph{Edit} and \emph{Withdraw} appear only on open indents without quotations.}\label{fig:wf-indents}
+\end{figure}
+
+\begin{figure}[htbp]\centering
+\begin{tikzpicture}[scale=1.2, transform shape]
+  \wfshell{Dashboard,Indents,Quotations,Purchase orders,Goods receipt,Invoices,Items and stock,Suppliers,Reports}{3}{\wfuser{Ayesha Khan}{Purchaser}{Supply Chain}}
+  \wfhead{Quotations}{One RFQ per supplier.}
+  \wfdd{6.0}{5.95}{3.5}{\#5 Hydraulic Oil 4 drum} \wfp{9.8}{5.95}{Add quotation}
+  \node[wftxt, text=black!60] at (2.7,5.3) {Needs 2 quotations (3 from Rs 100000).};
+  \wfthead{4.85}{2.8/RFQ,4.0/Supplier,5.5/Quoted,6.7/Negotiated,8.3/Saving,9.3/Actions}
+  \wfrow{4.4}{2.8/RFQ-5-2,4.0/Metro Ind.,5.5/Rs 12000,6.7/Rs 11000}  \wfc{8.3}{4.4}{8.33\%} \wfb{9.3}{4.4}{Edit} \wfp{9.95}{4.4}{Create order}
+  \wfrow{3.95}{2.8/RFQ-5-3,4.0/Digital Co.,5.5/Rs 12500,6.7/Rs 11200}  \wfc{8.3}{3.95}{10.4\%} \wfb{9.3}{3.95}{Edit} \wfb{9.95}{3.95}{Create order}
+  \wfmodal{5.6}{0.25}{11.6}{3.15}{Create purchase order}
+  \node[wftxt] at (5.8,2.15) {Hydraulic Oil, Metro Ind., Rs 11000 per drum.};
+  \wflabel{5.8}{1.7}{Quantity} \wfin{6.95}{1.7}{1.4}{4}
+  \node[wftxt] at (8.6,1.7) {Order value: Rs 44000};
+  \node[wftxt, text=black!60] at (5.8,1.2) {Needs at least 2 quotations; the indent has 2.};
+  \wfb{8.8}{0.6}{Cancel} \wfp{9.7}{0.6}{Create order}
+\end{tikzpicture}
+\caption{Quotations screen (purchaser). The purchaser picks an indent, adds a quotation per eligible supplier, enters the negotiated rate and creates the purchase order from the chosen quotation (form shown).}\label{fig:wf-quot}
+\end{figure}
+
+\begin{figure}[htbp]\centering
+\begin{tikzpicture}[scale=1.2, transform shape]
+  \wfshell{Dashboard,Indents,Quotations,Purchase orders,Goods receipt,Invoices,Items and stock,Suppliers,Reports}{4}{\wfuser{Ayesha Khan}{Purchaser}{Supply Chain}}
+  \wfhead{Purchase orders}{Every order from approval to payment.}
+  \wfdd{9.7}{5.95}{2.1}{All statuses}
+  \wfthead{4.85}{2.8/PO,3.3/Item,4.4/Supplier,5.8/Value,7.0/Approvals,8.5/Status,9.9/Received}
+  \wfrow{4.4}{2.8/\#5,3.3/Hyd. Oil,4.4/Metro Ind.,5.8/Rs 44000,7.0/4 of 4,9.9/0 of 4}  \wfc{8.5}{4.4}{approved}
+  \wfrow{3.95}{2.8/\#4,3.3/Bearing,4.4/Metro Ind.,5.8/Rs 60000,7.0/2 of 4,9.9/0 of 20}  \wfc{8.5}{3.95}{in approval}
+  \wfmodal{3.0}{0.25}{11.8}{3.6}{Purchase order \#5}
+  \node[wftxt] at (3.2,2.65) {Level 1 Line manager: approved\quad Level 2 General manager: approved};
+  \node[wftxt] at (3.2,2.3) {Level 3 Department GM: approved\quad Level 4 CSCO: approved};
+  \node[wftxt, text=black!60] at (3.2,1.8) {Goods receipts: none yet.\quad Invoices: none booked.};
+  \wflabel{3.2}{1.25}{Delivery due date} \wfin{5.6}{1.25}{1.7}{2026-12-21} \wfp{7.6}{1.25}{Send to supplier}
+\end{tikzpicture}
+\caption{Purchase orders screen. The list shows progress of each order; opening an order shows its approvals, receipts and invoices. The purchaser can send an approved order with a delivery date (the CSCO sees a \emph{Cancel order} button instead).}\label{fig:wf-po}
+\end{figure}
+
+\begin{figure}[htbp]\centering
+\begin{tikzpicture}[scale=1.2, transform shape]
+  \wfshell{Dashboard,Indents,Quotations,Purchase orders,Approvals,Items and stock,Suppliers,Reports}{5}{\wfuser{Tariq Mehmood}{Line manager}{Supply Chain}}
+  \wfhead{Approvals}{Orders waiting at your level (Line manager).}
+  \wfthead{4.85}{2.8/PO,3.3/Item,4.6/Supplier,6.3/Dept,7.6/Value,8.7/Budget left,9.95/Decision}
+  \wfrow{4.4}{2.8/\#5,3.3/Hyd. Oil,4.6/Metro Ind.,6.3/Mechanical,7.6/Rs 44000,8.7/Rs 1.94M} \wfp{9.95}{4.4}{Approve} \wfb{10.98}{4.4}{Reject}
+  \wfrow{3.95}{2.8/\#6,3.3/Contactor,4.6/Digital Comp.,6.3/Electrical,7.6/Rs 25000,8.7/Rs 1.20M} \wfp{9.95}{3.95}{Approve} \wfb{10.98}{3.95}{Reject}
+  \node[wftxt, text=black!60, text width=8.8cm] at (2.7,2.6) {Only orders whose earlier levels are approved appear here. Level 3 shows only orders of the approver's own department. A person never sees an order he created.};
+\end{tikzpicture}
+\caption{Approvals screen (line manager, GM, department GM and CSCO). Each approver sees the orders waiting at his own level, with the department's remaining monthly budget, and approves or rejects them.}\label{fig:wf-appr}
+\end{figure}
+
+\begin{figure}[htbp]\centering
+\begin{tikzpicture}[scale=1.2, transform shape]
+  \wfshell{Dashboard,Indents,Purchase orders,Goods receipt,Items and stock,Reports}{4}{\wfuser{Rashid Mirza}{Store}{Stores}}
+  \wfhead{Goods receipt}{Inspect each delivery within the item's days.}
+  \wfdd{5.9}{5.95}{1.9}{All receipts} \wfb{7.95}{5.95}{Post overdue} \wfp{9.75}{5.95}{Record delivery}
+  \wfthead{4.85}{2.8/PO,3.4/GRN,4.0/Item,5.1/Supplier,6.5/Received,7.6/Accepted,8.8/Status,9.9/Action}
+  \wfrow{4.4}{2.8/\#5,3.4/1,4.0/Hyd. Oil,5.1/Metro Ind.,6.5/4,7.6/0}  \wfc{8.8}{4.4}{pending} \wfp{9.9}{4.4}{Confirm inspection}
+  \wfrow{3.95}{2.8/\#2,3.4/1,4.0/Bearing,5.1/Tech Parts,6.5/60,7.6/60}  \wfc{8.8}{3.95}{posted}
+  \wfmodal{5.4}{0.25}{11.6}{3.1}{Inspect delivery: PO \#5, GRN 1}
+  \node[wftxt, text=black!60] at (5.6,2.15) {Hydraulic Oil: 4 received.};
+  \wflabel{5.6}{1.7}{Accepted} \wfin{6.85}{1.7}{1.2}{4}
+  \node[wftxt] at (8.4,1.7) {Rejected (returned): 0};
+  \wfb{8.6}{0.6}{Cancel} \wfp{9.5}{0.6}{Confirm and post}
+\end{tikzpicture}
+\caption{Goods receipt screen (store). \emph{Record delivery} registers a delivery against a sent order; \emph{Confirm inspection} enters the accepted quantity (rejected is the rest) and posts the receipt, which increases stock. \emph{Post overdue} posts receipts whose inspection window has ended (BR10).}\label{fig:wf-grn}
+\end{figure}
+
+\begin{figure}[htbp]\centering
+\begin{tikzpicture}[scale=1.2, transform shape]
+  \wfshell{Dashboard,Indents,Purchase orders,Invoices,Items and stock,Reports}{4}{\wfuser{Zoya Malik}{Finance}{Finance}}
+  \wfhead{Invoices}{Book, verify, then pay.}
+  \wfdd{7.8}{5.95}{2.0}{All invoices} \wfp{10.1}{5.95}{Book invoice}
+  \wfthead{4.85}{2.8/Invoice,4.0/PO,4.6/Supplier,6.0/Amount,7.3/Status,8.6/Paid on,10.1/Action}
+  \wfrow{4.4}{2.8/INV-5001,4.0/\#5,4.6/Metro Ind.,6.0/Rs 44000,8.6/--}  \wfc{7.3}{4.4}{submitted} \wfp{10.1}{4.4}{Verify}
+  \wfrow{3.95}{2.8/INV-2001,4.0/\#2,4.6/Tech Parts,6.0/Rs 85000,8.6/--}  \wfc{7.3}{3.95}{verified} \wfp{10.1}{3.95}{Mark paid}
+  \wfrow{3.5}{2.8/INV-1001,4.0/\#1,4.6/Alpha Hw.,6.0/Rs 60000,8.6/02 Dec 2026}  \wfc{7.3}{3.5}{paid}
+  \wfmodal{5.6}{0.25}{11.6}{2.9}{Book invoice}
+  \wflabel{5.8}{2.05}{Order} \wfdd{6.8}{2.05}{4.6}{\#5 Hydraulic Oil}
+  \wflabel{5.8}{1.55}{Invoice no.} \wfin{7.1}{1.55}{1.6}{INV-5001} \wflabel{8.9}{1.55}{Amount} \wfin{9.8}{1.55}{1.7}{44000}
+  \wfb{8.8}{0.6}{Cancel} \wfp{9.7}{0.6}{Book invoice}
+\end{tikzpicture}
+\caption{Invoices screen (finance). Finance books an invoice against an order with accepted goods (the amount is suggested), verifies it, and then marks it paid; an invoice cannot be paid before it is verified (BR11).}\label{fig:wf-inv}
+\end{figure}
+
+\begin{figure}[htbp]\centering
+\begin{tikzpicture}[scale=1.2, transform shape]
+  \wfshell{Dashboard,Indents,Quotations,Purchase orders,Approvals,Goods receipt,Invoices,Items and stock,Suppliers,Departments,Employees,Reports}{9}{\wfuser{System Admin}{Administrator}{IT}}
+  \wfhead{Suppliers}{Only eligible suppliers can be used (BR3).}
+  \wfp{10.2}{5.95}{Add supplier}
+  \wfthead{4.85}{2.8/Supplier,4.9/FBR,5.5/Visited,6.5/Induction,7.7/Can be used,9.4/Actions}
+  \wfrow{4.4}{2.8/Metro Industrial,4.9/Yes,5.5/Yes}  \wfc{6.5}{4.4}{approved} \wfc{7.7}{4.4}{eligible} \wfb{9.4}{4.4}{Edit} \wfb{10.05}{4.4}{Delete}
+  \wfrow{3.95}{2.8/Quick Traders,4.9/No,5.5/No}  \wfc{6.5}{3.95}{pending} \wfc{7.7}{3.95}{not eligible} \wfb{9.4}{3.95}{Edit} \wfb{10.05}{3.95}{Delete}
+  \wfmodal{5.6}{0.25}{11.6}{3.1}{Add supplier}
+  \wflabel{5.8}{2.1}{Name} \wfin{6.5}{2.1}{2.2}{} \wflabel{8.9}{2.1}{Phone} \wfin{9.6}{2.1}{1.8}{}
+  \node[wftxt] at (5.8,1.6) {[ ] FBR registered\quad [ ] Visit done\quad Induction: pending $\vee$};
+  \wfb{8.6}{0.6}{Cancel} \wfp{9.5}{0.6}{Save supplier}
+\end{tikzpicture}
+\caption{Master data screens. Items and stock, Suppliers, Departments and Employees share this layout: a table with \emph{Edit} and \emph{Delete}, and an add/edit form. Items also has \emph{Issue stock} (store), Suppliers shows the eligibility chip, and Employees has a role and department list. The Suppliers screen is shown.}\label{fig:wf-master}
+\end{figure}
+
+\begin{figure}[htbp]\centering
+\begin{tikzpicture}[scale=1.2, transform shape]
+  \wfshell{Dashboard,Indents,Purchase orders,Goods receipt,Items and stock,Reports}{6}{\wfuser{Farhan Ali}{Dept coordinator}{Mechanical}}
+  \wfhead{Reports}{Live figures from the database views.}
+  \node[wfprim] at (2.7,5.05) {Supplier delivery}; \node[wfbtn] at (4.7,5.05) {Department spend};
+  \node[wfbtn] at (6.6,5.05) {Negotiation savings}; \node[wfbtn] at (8.7,5.05) {Overdue indents};
+  \wfthead{4.35}{2.8/Supplier,5.4/Orders,6.4/On time,7.4/Late,8.4/On-time share}
+  \wfrow{3.9}{2.8/Metro Industrial,5.4/3,6.4/2,7.4/1,8.4/66.7\%}
+  \wfrow{3.45}{2.8/Tech Parts,5.4/2,6.4/2,7.4/0,8.4/100\%}
+  \wfrow{3.0}{2.8/Alpha Hardware,5.4/1,6.4/0,7.4/1,8.4/0\%}
+\end{tikzpicture}
+\caption{Reports screen. Four tabs show supplier delivery performance, department spend against the monthly budget, negotiation savings against the 8\% target, and overdue indents. All are read-only.}\label{fig:wf-reports}
+\end{figure}
+
+\subsection{User Flow Diagram}
+Figure~\ref{fig:flow} shows the main user journey: one purchase from the indent to the paid invoice, with the role that performs each step. Each lane is a role. A rejection at any approval level stops the order and returns the indent to the \emph{quoted} state so that another order can be made (BR7). When an accepted delivery brings an item to its reorder level, the database raises a reorder indent, which starts the journey again (BR10).
+
+\begin{figure}[htbp]\centering
+\begin{tikzpicture}[x=1cm,y=1cm,>=stealth,
+  lane/.style={draw=black!40, fill=gray!6, minimum width=3.0cm, minimum height=0.55cm, font=\small\bfseries},
+  fstep/.style={draw, rounded corners=2pt, fill=blue!6, minimum width=2.7cm, minimum height=0.85cm, align=center, font=\footnotesize, inner sep=2pt},
+  rej/.style={draw, rounded corners=2pt, fill=red!8, align=center, font=\scriptsize, inner sep=2pt},
+  note/.style={align=center, font=\scriptsize\itshape, fill=white, inner sep=1.5pt}]
+  \foreach \n/\x in {Coordinator/1.5, Purchaser/4.6, Approvers/7.7, Store/10.8, Finance/13.9} {\node[lane] at (\x,0) {\n};}
+  \foreach \x in {1.5,4.6,7.7,10.8,13.9} {\draw[black!25, dashed] (\x,-0.3) -- (\x,-13.3);}
+  \node[fstep] (s1) at (1.5,-1.3) {1. Raise indent\\(item, quantity)};
+  \node[fstep] (s2) at (4.6,-2.9) {2. Add quotations\\and negotiate rates};
+  \node[fstep] (s3) at (4.6,-4.5) {3. Create purchase\\order (BR4, BR6)};
+  \node[fstep] (s4) at (7.7,-6.1) {4. Approve levels 1 to 4\\(LM, GM, Dept GM,\\CSCO)};
+  \node[fstep] (s5) at (4.6,-7.7) {5. Send order with\\delivery due date};
+  \node[fstep] (s6) at (10.8,-9.3) {6. Record delivery\\(part or full)};
+  \node[fstep] (s7) at (10.8,-10.9) {7. Confirm inspection\\accepted and rejected};
+  \node[fstep] (s8) at (13.9,-12.0) {8. Book invoice,\\verify, mark paid\\(BR11)};
+  \draw[->] (s1.south) |- (s2.west);
+  \draw[->] (s2) -- (s3);
+  \draw[->] (s3.east) -| (s4.north);
+  \draw[->] (s4.south) |- (s5.east);
+  \draw[->] (s5.east) -| ([xshift=-0.6cm]s6.north);
+  \draw[->] (s6) -- (s7);
+  \draw[->] (s7.east) -| ([xshift=0.6cm]s8.north);
+  \node[rej, text width=2.7cm] (r) at (11.4,-6.1) {Rejected at any level: order stops, indent returns to \emph{quoted}};
+  \draw[->, dashed, red!60!black] (s4.east) -- (r.west);
+  \node[note, text width=2.9cm] at (10.8,-12.3) {Auto-post if the user does not confirm within the inspection days (BR10)};
+  \node[note, text width=2.9cm] at (1.5,-4.6) {Stock reaches the reorder level: a reorder indent is raised and the journey starts again (BR10)};
+  \node[note, text width=2.9cm] at (1.5,-8.4) {Login first: the role decides which screens and buttons are shown};
+\end{tikzpicture}
+\caption{User-flow diagram of the main journey from indent to paid invoice, by role.}\label{fig:flow}
+\end{figure}

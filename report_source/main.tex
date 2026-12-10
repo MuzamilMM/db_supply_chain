@@ -1,0 +1,63 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[margin=0.85in]{geometry}
+\usepackage{listings,longtable,booktabs,array,tabularx,graphicx,pdflscape,xcolor,float,caption,fancyhdr}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc,fit,shapes.geometric,shadows,backgrounds,decorations.pathreplacing}
+\usepackage{amssymb}
+\usepackage{enumitem}
+\usepackage[hidelinks]{hyperref}
+\lstset{basicstyle=\ttfamily\scriptsize,breaklines=true,columns=fullflexible,frame=single,language=SQL,
+  keywordstyle=\color{blue!60!black},commentstyle=\color{gray},showstringspaces=false,keepspaces=true,
+  xleftmargin=0pt,framexleftmargin=2pt,aboveskip=6pt,belowskip=6pt}
+\setlength{\parindent}{0pt}\setlength{\parskip}{4pt}
+\renewcommand{\arraystretch}{1.12}
+\pagestyle{fancy}\fancyhf{}
+\fancyhead[L]{\small CS 341 Database Systems -- Final Report}
+\fancyhead[R]{\small Procure-to-Stock Management System}
+\fancyfoot[C]{\thepage}
+\setlength{\headheight}{14pt}
+
+\begin{document}
+\begin{titlepage}
+\thispagestyle{empty}
+\centering
+\vspace*{1.2cm}
+{\large\bfseries Institute of Business Administration (IBA), Karachi}\\[4pt]
+{\large\bfseries CS 341 -- Database Systems}\\[2pt]
+{\large Fall 2026}\\[1.6cm]
+{\fontsize{26}{32}\selectfont\bfseries Procure-to-Stock\\Management System}\\[8pt]
+{\large (Supply Chain: Indent to Invoice)}\\[1.4cm]
+{\large\bfseries Course Project: Final Report}\\[1.6cm]
+\begin{tabular}{@{}lc@{}}
+\toprule
+\textbf{Team member} & \textbf{ERP}\\ \midrule
+Muzamil Sajjad & 29350\\
+Muhammad Umair & 29341\\
+Ajeet Kumar & 30559\\
+\bottomrule
+\end{tabular}\\[1.4cm]
+{\large Instructor: Abeera Tariq}\\[4pt]
+{\large December 2026}
+\end{titlepage}
+
+\tableofcontents
+\clearpage
+
+\setcounter{section}{1}
+\input{sec2to4.tex}
+
+\section{Database Design and Implementation}
+\input{muzamil_section5.tex}
+
+\section{Application Design and Flow}
+\input{umair_section6.tex}
+\input{ajeet_section6.tex}
+
+\input{umair_section7.tex}
+
+\section{Team Contributions}
+\input{muzamil_section8.tex}
+\input{umair_section8.tex}
+\input{ajeet_section8.tex}
+\end{document}

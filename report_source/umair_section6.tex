@@ -1,0 +1,105 @@
+% ============================================================
+%  Umair's part of Section 6 (framework, PostgreSQL connection, API endpoints).
+%  In the report it comes first; Ajeet's subsections (ajeet_section6.tex) follow it.
+%  Needs: \usepackage{longtable,booktabs,array,enumitem,tikz}
+%  and \usetikzlibrary{positioning,arrows.meta}
+% ============================================================
+
+\subsection{Development Framework and Architecture}
+The application is a three-tier web application:
+\begin{center}
+\begin{tikzpicture}[node distance=1.15cm, box/.style={draw, rounded corners, minimum width=2.5cm, minimum height=1.5cm, align=center, font=\small, fill=blue!5}, >=stealth]
+  \node[box] (ui) {\textbf{React}\\frontend\\(browser)};
+  \node[box, right=of ui] (api) {\textbf{Node.js + Express}\\REST API\\(routes, role checks)};
+  \node[box, right=of api] (pg) {\textbf{pg driver}\\connection pool};
+  \node[box, right=of pg] (db) {\textbf{PostgreSQL}\\tables, triggers,\\procedures, views};
+  \draw[<->] (ui) -- node[above, font=\scriptsize]{JSON/HTTP} (api);
+  \draw[<->] (api) -- (pg);
+  \draw[<->] (pg) -- node[above, font=\scriptsize]{SQL} (db);
+\end{tikzpicture}
+\end{center}
+The React frontend runs in the browser and talks to a Node.js server written with the Express framework. The server talks to PostgreSQL through the \texttt{node-postgres} (\texttt{pg}) driver. We chose this stack because \texttt{pg} is the standard PostgreSQL client for Node.js, Express keeps each action in one small route function, and the browser never connects to the database directly, so the database password stays on the server.
+
+\subsection{How the Application Connects to PostgreSQL}
+\paragraph{Connection.} The server creates one shared \emph{connection pool} (\texttt{src/db.js}) with at most 10 connections. The settings (host, port, database name, user, password) are read from a \texttt{.env} file, so each team member can use his own local database without changing code.
+
+\paragraph{Running the system.}
+\begin{enumerate}
+ \item Install PostgreSQL and create an empty database named \texttt{procure\_\allowbreak to\_\allowbreak stock}.
+ \item Copy \texttt{.env.example} to \texttt{.env} and set the PostgreSQL user and password.
+ \item \texttt{npm install}, then \texttt{npm run init-db}. This runs the team's SQL script (tables, constraints, triggers, procedures, views and sample data).
+ \item \texttt{npm start}. The API listens on \texttt{http://localhost:4000/api}; the React app sends its requests there.
+\end{enumerate}
+
+\paragraph{Design decisions.}
+\begin{itemize}
+ \item \textbf{Business rules stay in the database.} The server does not repeat rules BR1 to BR12. For each action it calls the stored procedure written for it (for example \texttt{SELECT sp\_\allowbreak create\_\allowbreak po(\ldots)}) and the triggers decide whether the action is allowed. When a trigger raises an exception, the server returns its message to the user unchanged, for example: \emph{``Supplier 5 is not eligible: it must be induction-approved, FBR registered and visited (BR3)''}.
+ \item \textbf{Parameterised queries only.} Every value is passed as a bound parameter (\texttt{\$1}, \texttt{\$2}, \ldots) and never joined into the SQL text, which prevents SQL injection.
+ \item \textbf{All SQL in one file.} Every statement of the application is stored in \texttt{src/queries.js}. Section~7 of this report is generated from that file, so the report always matches the code.
+ \item \textbf{Role checks twice.} The employee's role is checked in the API (a clear ``not allowed'' answer, HTTP 403) and again by the database triggers (BR2, BR7, BR12), so a rule cannot be bypassed by calling the API directly.
+ \item \textbf{Login and authentication.} Each employee signs in with e-mail and password. Only a salted bcrypt hash is stored (\texttt{EMPLOYEE.password\_hash}, using the \texttt{pgcrypto} extension). A successful login returns a token signed with HMAC-SHA256 that expires after 8 hours; the frontend sends it as \texttt{Authorization: Bearer} with every request, so a caller cannot pose as another employee. The server loads role and department from \texttt{EMPLOYEE} on each request. The administrator sets and resets passwords (at least 8 characters).
+ \item \textbf{Automatic posting (BR10).} A timer on the server runs \texttt{sp\_\allowbreak auto\_\allowbreak post\_\allowbreak receipts()} every hour, which posts receipts whose inspection window has ended.
+ \item \textbf{Testing.} \texttt{npm test} resets the database and runs 39 automated checks that walk one purchase from indent to paid invoice and try to break the rules, including approval order, over-receipt, wrong role and paying an unverified invoice.
+\end{itemize}
+
+\paragraph{How database errors become API responses.}
+\begin{center}\small
+\begin{tabular}{l l l}
+\toprule
+\textbf{PostgreSQL error} & \textbf{HTTP status} & \textbf{Example}\\
+\midrule
+Rule raised by a trigger or procedure (P0001) & 400 & Approving level 4 before level 3 (BR7)\\
+Unique violation (23505) & 409 & Employee e-mail already used\\
+Foreign key violation (23503) & 409 & Deleting a department that has employees\\
+Deadlock / serialization failure (40P01, 40001) & 409 & Concurrent update; retry the request\\
+Check violation (23514) & 400 & Negotiated rate above the quoted rate\\
+Not-null violation (23502) & 400 & Missing required value\\
+Invalid value (22P02, 22003, 22007) & 400 & Text sent where a number is expected\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\subsection{API Endpoints}
+All endpoints except health and login need the signed token in the \texttt{Authorization} header. ``Procedure / view'' shows the database object the endpoint uses.
+\begingroup\small
+\begin{longtable}{>{\ttfamily\raggedright\arraybackslash}p{2.1cm} >{\ttfamily\raggedright\arraybackslash}p{5.3cm} >{\raggedright\arraybackslash}p{3.1cm} >{\raggedright\arraybackslash}p{3.0cm}}
+\toprule
+\textbf{Method} & \textbf{Path (under /api)} & \textbf{Allowed roles} & \textbf{Procedure / view}\\
+\midrule\endfirsthead
+\toprule
+\textbf{Method} & \textbf{Path (under /api)} & \textbf{Allowed roles} & \textbf{Procedure / view}\\
+\midrule\endhead
+GET & /health & everyone & --\\
+POST & /login & everyone & --\\
+GET & /dashboard & any user & v\_\allowbreak low\_\allowbreak stock, v\_\allowbreak pending\_\allowbreak inspection\\
+GET, POST, PUT, DELETE & /departments, /departments/:id & read: any; change: admin & --\\
+GET, POST, PUT, DELETE & /employees, /employees/:id & read: any; change: admin & --\\
+GET, POST, PUT, DELETE & /items, /items/:id & change: purchaser, store, admin & --\\
+POST & /items/:id/issue & store & sp\_\allowbreak issue\_\allowbreak item\\
+GET & /stock/low & any user & v\_\allowbreak low\_\allowbreak stock\\
+GET, POST, PUT, DELETE & /suppliers, /suppliers/:id & purchaser, admin; induction: line manager, CSCO, admin & --\\
+GET & /indents, /indents/:id & any (coordinator: own department) & --\\
+POST, PUT, DELETE & /indents, /indents/:id & coordinator, store & trigger T1\\
+POST & /indents/:id/reject & purchaser, line manager, CSCO, admin & --\\
+GET & /indents/:id/quotations & any user & v\_\allowbreak negotiation\_\allowbreak savings\\
+POST, PUT, DELETE & /indents/:id/\allowbreak quotations[/:supplierId] & purchaser & triggers T2, T3\\
+GET & /purchase-orders, /purchase-orders/\allowbreak :id & any user & v\_\allowbreak po\_\allowbreak summary\\
+POST & /purchase-orders & purchaser & sp\_\allowbreak create\_\allowbreak po\\
+GET & /approvals/pending & the four approver roles & --\\
+POST & /purchase-orders/\allowbreak :id/approve & the four approver roles & sp\_\allowbreak approve\_\allowbreak po\\
+POST & /purchase-orders/\allowbreak :id/send & purchaser & sp\_\allowbreak send\_\allowbreak po\\
+POST & /purchase-orders/\allowbreak :id/cancel & CSCO & sp\_\allowbreak cancel\_\allowbreak po\\
+GET & /receipts, /receipts/pending-inspection & any user & v\_\allowbreak pending\_\allowbreak inspection\\
+POST & /purchase-orders/\allowbreak :id/receipts & store & sp\_\allowbreak receive\_\allowbreak goods\\
+POST & /receipts/\allowbreak :po/:seq/confirm & coordinator, store & sp\_\allowbreak confirm\_\allowbreak receipt\\
+POST & /receipts/auto-post & store, admin & sp\_\allowbreak auto\_\allowbreak post\_\allowbreak receipts\\
+GET & /invoices & any user & --\\
+POST & /invoices & finance & sp\_\allowbreak book\_\allowbreak invoice\\
+POST & /invoices/:po/:no/status & finance & sp\_\allowbreak set\_\allowbreak invoice\_\allowbreak status\\
+GET & /reports/\allowbreak supplier-performance & any user & v\_\allowbreak supplier\_\allowbreak performance\\
+GET & /reports/department-spend & any user & v\_\allowbreak department\_\allowbreak spend\\
+GET & /reports/\allowbreak negotiation-savings & any user & v\_\allowbreak negotiation\_\allowbreak savings\\
+GET & /reports/overdue-indents & any user & v\_\allowbreak overdue\_\allowbreak indents\\
+\bottomrule
+\end{longtable}
+\endgroup

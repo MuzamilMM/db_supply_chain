@@ -1,0 +1,18 @@
+% Section 8 (Team Contributions): Muhammad Umair's paragraph.
+% Paste it into the shared Team Contributions section next to Muzamil's and Ajeet's.
+
+\subsection*{Muhammad Umair (29341): Backend}
+\paragraph{Responsibility.} The server side of the application: the REST API between the React screens and the PostgreSQL database, every SQL query the application uses, and the report text about them.
+
+\paragraph{Completed work.}
+\begin{itemize}
+ \item Built the REST API with Node.js, Express and the \texttt{pg} driver. It covers the whole purchase flow (indent, quotation, purchase order, four-level approval, goods receipt and inspection, invoice, stock) and the maintenance of departments, employees, items and suppliers.
+ \item Connected the API to the stored procedures, triggers and views written by Muzamil. The API calls one procedure per action and returns the database's business-rule messages (BR codes) unchanged, so the rules exist in one place only.
+ \item Kept every SQL statement in one module (\texttt{src/queries.js}), all with bound parameters. The report's Section~7 is generated from this file, so the report and the code cannot disagree.
+ \item Added login by employee, role checks in the API in addition to the database triggers, readable error messages for database errors, and an hourly job that posts receipts after their inspection window (BR10).
+ \item Tested the backend: ran Muzamil's rule tests (40 passed) and wrote an end-to-end API test of 39 checks that takes one purchase from indent to paid invoice and tries to break the rules. Wrote the API guide used by Ajeet's frontend.
+ \item Packaged the backend and Ajeet's frontend into one code ZIP with setup instructions.
+ \item Report: Section~6 (framework, connection to PostgreSQL, error handling, API endpoint table) and the SQL queries and CRUD operations of every screen in Section~7. In Milestone~1: the relational schema (with Ajeet) and the comparison of existing systems.
+\end{itemize}
+
+\paragraph{Shared with the team.} Final testing of the complete flow, the demo video and packaging of the submission.

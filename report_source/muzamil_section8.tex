@@ -1,0 +1,16 @@
+% Section 8 (Team Contributions): Muzamil Sajjad's paragraph.
+% Paste it into the shared Team Contributions section next to Umair's and Ajeet's.
+
+\subsection*{Muzamil Sajjad (29350): Database}
+\paragraph{Responsibility.} The PostgreSQL database: its structure and constraints, the business rules inside it, the sample data, and the database part of the report.
+
+\paragraph{Completed work.}
+\begin{itemize}
+ \item Wrote the DDL script \texttt{procure\_to\_stock.sql}: ten tables with primary keys, foreign keys (including the composite key from purchase order to quotation), unique and check constraints, and ten indexes. Employee e-mail uniqueness is case-insensitive. The script can be run again at any time.
+ \item Implemented the fourteen triggers that enforce the business rules BR1 to BR12 (roles, supplier eligibility, minimum quotations, four-level approval and budget check, inspection window and automatic posting, stock update and reorder, invoice control).
+ \item Wrote the ten stored procedures that the backend calls for every step of the purchase flow, the two helper functions, and the seven views used by the dashboards and reports.
+ \item Prepared the sample data (fictional employees, items, suppliers and four orders in different stages) and the test script \texttt{test\_rules.sql} with 40 checks that try to break each rule.
+ \item Report: Section 5 (relational schema, normalization up to 3NF, DDL and constraints, stored procedures, triggers, views, sample data and testing), and this section.
+\end{itemize}
+
+\paragraph{Shared with the team.} Final testing of the complete flow, the demo video and packaging of the submission.

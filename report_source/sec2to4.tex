@@ -1,0 +1,174 @@
+% ===== Section 2: Business Scenario and Research =====
+\section{Business Scenario and Research}
+\subsection{Business Domain, Problem and Purpose}
+\textbf{Industry.} Supply chain, specifically the procurement (purchasing) and receiving function of a manufacturing company. Our reference is the purchase department of a textile company, Yunus Textile Mills (YTM).
+
+\textbf{Problem.} A purchase passes through many hands and many documents: a department raises a need, suppliers are asked for quotations, an order is approved at one or more levels, goods arrive in full or in parts and must be inspected, and the supplier's invoice must be matched and paid. When this is handled in spreadsheets, e-mails and paper, the common problems are purchases above the department budget, orders sent without proper approval, too few quotations, partial or rejected deliveries that are not recorded, material that is not inspected in time, stock that runs out before reordering, and invoices that do not match what was ordered and received.
+
+\textbf{Purpose.} An OLTP application backed by a PostgreSQL database that records the complete flow Indent $\rightarrow$ Quotation $\rightarrow$ Purchase Order $\rightarrow$ PO Approval $\rightarrow$ Goods Receipt $\rightarrow$ Invoice in one place, enforces the approval, budget and quotation rules, and raises a reorder indent when stock falls to the reorder level.
+
+\textbf{Significance.} One trusted record of who requested, quoted, approved, received and billed each purchase; controlled spending per department; fewer stock-outs; and a traceable basis for choosing suppliers.
+
+\subsection{Interview Details}
+\begin{center}\small
+\begin{tabularx}{\textwidth}{@{}>{\bfseries}p{3.0cm}X@{}}
+\toprule
+Interviewee & Muhammad Hanzalah\\
+Designation & Senior Executive, Supply Chain, Yunus Textile Mills (YTM)\\
+Email & muhammad.hanzalah@yunustextile.com\\
+Phone & +92 324 9293002\\
+LinkedIn & Not available: the interviewee has no LinkedIn account. His professional credential is the official company e-mail address and designation given above.\\
+Date and mode & 6 November 2026; audio recording (submitted separately as \texttt{Interview\_YTM\_Hanzalah.mp3})\\
+Interviewers & Muzamil Sajjad, Ajeet Kumar\\
+\bottomrule
+\end{tabularx}
+\end{center}
+\textit{Because the interviewee has no LinkedIn account, a scan of his company business card is submitted together with the audio recording as alternative proof of identity and role.}
+
+\subsection{Interview Findings}
+The interviewee works in the Supply Chain department of YTM. The company now runs mostly on SAP, while some older matters still run on Oracle in the background. The interview was held in Urdu and English; the findings below are summarised from it.
+\begin{enumerate}
+\item \textbf{Role-based access.} SAP has separate modules and screens for each department. Supply Chain creates purchase orders, while Finance books invoices. A person sees only the transactions of his own department.
+\item \textbf{Purchase requisition (indent).} A purchase starts with a Purchase Requisition (PR). Workers in a department (for example Mechanical) tell the department coordinator what they need, and the coordinator enters the PR in the system. Items are then issued from Stores, and the system also shows how often an item is used.
+\item \textbf{Item details.} The price depends on item details such as material and size, so these must be known before quotations are asked.
+\item \textbf{Quotations (RFQ).} Prices are collected through a Request for Quotation. In SAP a separate RFQ with its own number is created for each vendor. The quoted price and the supplier's discount are entered against that RFQ. The number of quotations depends on the size of the order: for a small order (for example about 100 screws) two suppliers may be enough. The supplier with the lowest suitable price is negotiated with, and the internal KPI requires negotiation of at least 8 percent.
+\item \textbf{Purchase order.} After negotiation the RFQ is converted into a purchase order for the selected supplier. When saved, it enters the approval hierarchy.
+\item \textbf{Approval hierarchy.} The order goes to four levels in turn: the Line Manager, the General Manager, the General Manager of the requesting department, and finally the Chief Supply Chain Officer. The requesting department's GM is included to monitor the monthly budget: the amount approved, the amount already used, and what remains.
+\item \textbf{Delivery time.} After approval the order is sent to the supplier with a delivery target. For ordinary market items the target is 15 days, with up to 25 days allowed internally as a safety buffer. Late delivery affects the department's KPI.
+\item \textbf{New supplier induction.} A new supplier fills a Supplier Induction Form (including quality-management information) and supplies documents such as the CNIC copy, bank certificate and Certificate of Incorporation. The company also makes a physical visit to check the supplier's capability, because a supplier that cannot deliver the full quantity can stop production (the interviewee gave the example of a zipper supplier delivering 2,500 of 5,000 pieces). The Line Manager and the Chief Supply Chain Officer sign the papers, and the SAP team then adds the supplier to the system. Suppliers that are not registered with the FBR are not used.
+\item \textbf{Inspection time limit and GRN posting.} The inspection time is not the same for every item: it depends on the item. For example, electronic components such as an IC get about five days, because they can only be tested once they are fitted on a card. The GRN is not posted until the user confirms that the material is acceptable. If the user does not respond within the window, the GRN posts automatically. Partial delivery is possible (see the zipper example above) and items can be rejected.
+\item \textbf{Invoice.} Invoices are booked by Finance against the order (in SAP, transaction MIRO).
+\end{enumerate}
+\textbf{How the findings shaped the design}
+\begingroup\small
+\begin{longtable}{@{}p{5.3cm}p{10.2cm}@{}}
+\toprule
+\textbf{Finding} & \textbf{Effect on the design}\\ \midrule\endhead
+Different users, different screens & \texttt{EMPLOYEE.role} drives which screens each user gets\\
+Department coordinator enters the requisition; department budget is monitored & \texttt{INDENT} (the PR) with \texttt{requested\_by}; \texttt{DEPARTMENT.monthly\_budget}; \texttt{EMPLOYEE.dept\_id}\\
+Price depends on material and size & \texttt{ITEM.specs}, \texttt{ITEM.unit}; stock issued from Stores in \texttt{ITEM.stock\_qty}\\
+Separate RFQ number per vendor, quoted price, discount, negotiation, selection & \texttt{QUOTATION} keyed by (indent, supplier) with \texttt{rfq\_no}, \texttt{quoted\_rate}, \texttt{discount}, \texttt{negotiated\_rate}, \texttt{is\_selected}\\
+RFQ converted to PO & \texttt{PURCHASE\_ORDER} references the selected \texttt{QUOTATION} (\texttt{indent\_id}, \texttt{supplier\_id}) and stores the rate\\
+Four approval levels & \texttt{PO\_APPROVAL} with one row per level and its \texttt{approver\_id}\\
+Delivery target of 15 to 25 days & \texttt{PURCHASE\_ORDER.delivery\_due}\\
+FBR registration, physical visit, induction and sign-off & \texttt{SUPPLIER.fbr\_registered}, \texttt{SUPPLIER.visit\_done}, \texttt{SUPPLIER.induction\_status}\\
+Inspection, rejection, partial delivery & \texttt{GOODS\_RECEIPT} with \texttt{grn\_seq}, \texttt{received\_qty}, \texttt{accepted\_qty}, \texttt{rejected\_qty}, \texttt{status}\\
+Inspection time depends on the item; GRN posted only on user confirmation, auto-post on timeout & \texttt{ITEM.inspection\_days} (per item, e.g.\ 5 days for an IC); \texttt{GOODS\_RECEIPT.inspection\_due\_on}; \texttt{GOODS\_RECEIPT.status} moves from ``pending inspection'' to ``posted'' on confirmation or timeout\\
+Finance books the invoice & \texttt{INVOICE} with \texttt{booked\_by}, \texttt{status}, \texttt{paid\_on}\\
+\bottomrule
+\end{longtable}
+\endgroup
+The \textit{reorder\_level} of an item was not discussed in the interview and is added from standard supply chain practice.
+
+\subsection{Comparison of Existing Systems}
+We compared two widely used systems in the domain: Odoo (Purchase and Inventory) and SAP MM (Materials Management), the system used by our interviewee's company. The comparison is at a general level.
+\begingroup\small
+\begin{longtable}{@{}>{\bfseries}p{2.5cm}p{6.2cm}p{6.7cm}@{}}
+\toprule
+Aspect & Odoo Purchase / Inventory & SAP MM\\ \midrule\endhead
+Target users & Small and medium companies & Large enterprises\\
+Purchase flow & Request for quotation $\rightarrow$ purchase order $\rightarrow$ receipt $\rightarrow$ vendor bill & Purchase requisition (PR), separate RFQ per vendor, purchase order, goods receipt, invoice verification\\
+Quotation comparison & Basic comparison of vendor offers & Detailed quotation comparison and vendor evaluation\\
+Approval & Simple approval, mainly by order amount & Multi-level approval hierarchy with configurable release rules\\
+Goods receipt & Receipts with back-orders for partial delivery & Receipts against orders with partial delivery and returns\\
+Stock and reorder & Minimum and maximum reordering rules & Reorder-point planning and material requirements planning\\
+Budget control & Limited in the standard setup & Strong cost-centre and budget control\\
+Supplier onboarding & Basic vendor records & Structured vendor master and approval process\\
+Strengths & Easy to set up, modern interface, modular, lower cost & Very complete, strong controls and audit trail, proven at scale\\
+Limitations & Controls such as multi-level approval and inspection deadlines need extra modules or customisation; a large product for one department & Costly, complex, long training, hard and slow to customise\\
+\bottomrule
+\end{longtable}
+\endgroup
+\textit{Sources: the official documentation of both products (Odoo documentation, https://www.odoo.com/documentation; SAP Help Portal, https://help.sap.com) and the interviewee's description of how SAP is used at YTM.}
+
+% ===== Section 3: Business Rules and Use Cases =====
+\section{Business Rules and Use Cases}
+\subsection{Business Rules}
+\begingroup\small
+\begin{longtable}{@{}>{\bfseries}p{1.1cm}p{14.4cm}@{}}
+\toprule
+ID & Rule\\ \midrule\endhead
+BR1 & Every employee belongs to one department, and each department has a monthly budget. The General Manager of the requesting department checks the amount approved, the amount used and the amount remaining before approving a purchase order.\\
+BR2 & A purchase starts with an indent (purchase requisition) for one item with a quantity greater than zero, entered in the system by the requesting department.\\
+BR3 & Only suppliers that are FBR registered, have been physically visited and have completed induction (signed by the Line Manager and the Chief Supply Chain Officer) may be used for orders.\\
+BR4 & Quotations are requested from suppliers through RFQs, one RFQ per supplier with its own unique RFQ number. A supplier quotes only once per indent. The number of quotations depends on the size of the order (two may be enough for a small order).\\
+BR5 & Each quotation records the quoted rate and the supplier's discount, and the negotiated rate is the final rate agreed after negotiation. The internal target is to negotiate at least 8 percent.\\
+BR6 & A purchase order is created from one selected quotation of the indent: its supplier is the supplier who quoted that quotation, and its rate is that quotation's negotiated rate. If an indent is split into several orders (for example, the quantity is divided between suppliers or ordered in separate lots), each order draws on its own selected quotation of the same indent. The database enforces this with a composite foreign key from \texttt{PURCHASE\_ORDER} (\texttt{indent\_id}, \texttt{supplier\_id}) to \texttt{QUOTATION} (\texttt{indent\_id}, \texttt{supplier\_id}), so a purchase order cannot name a supplier who did not quote for that indent.\\
+BR7 & A purchase order passes through the approval levels in order: Line Manager, General Manager, General Manager of the requesting department, and Chief Supply Chain Officer. It is fully approved, and may be sent to the supplier, only after the last level approves. The creator of an order cannot approve it.\\
+BR8 & The delivery due date is agreed with the supplier after approval. The usual target for ordinary market items is 15 days, and up to 25 days is allowed in internal planning. Late delivery counts against the department's KPI.\\
+BR9 & Goods may arrive in several deliveries. Each receipt is numbered within its order. Received quantity equals accepted plus rejected quantity, and total accepted quantity cannot exceed the ordered quantity. Rejected material is returned to the supplier.\\
+BR10 & Received material is inspected within the item's inspection days, so the inspection due date is the receipt date plus these days. The GRN is posted only when the user confirms the material is acceptable; if the user does not respond within the inspection window, the GRN posts automatically. Accepted quantity increases stock, and when stock reaches the reorder level a new indent is raised.\\
+BR11 & Invoices are booked by Finance, only against an order that has accepted goods. The invoice number is unique within the order, and the invoice is marked paid only after it has been verified. All invoices of an order together cannot exceed the value of its accepted goods (accepted quantity times order rate).\\
+BR12 & Access is role based: Supply Chain staff create orders, and Finance staff book invoices. The requester, the approvers, the person who confirms receipt and the person who books the invoice should be different people.\\
+\bottomrule
+\end{longtable}
+\endgroup
+
+\subsection{Users and Main Tasks (Use Cases)}
+The role of each employee is stored in \texttt{EMPLOYEE.role}.
+\begingroup\small
+\begin{longtable}{@{}>{\bfseries}p{4.2cm}p{11.3cm}@{}}
+\toprule
+Role & Main tasks\\ \midrule\endhead
+Requester / department coordinator & Enter an indent (purchase requisition) for the department; track its status; confirm inspection of received goods\\
+Purchaser (Supply Chain) & Maintain suppliers and items; send RFQs and record quotations, discounts and negotiated rates; select the supplier; create the purchase order; follow up deliveries\\
+Approver (Line Manager, General Manager, department General Manager, Chief Supply Chain Officer) & Approve or reject a purchase order at the assigned level; the department General Manager checks the department budget\\
+Store / Inspection & Record each goods receipt; enter received, accepted and rejected quantity; confirm inspection; issue items; monitor stock and reorder level\\
+Finance & Book supplier invoices against orders; check amounts; record payment\\
+Administrator & Maintain departments and employees\\
+\bottomrule
+\end{longtable}
+\endgroup
+
+% ===== Section 4: Data Modeling =====
+\section{Data Modeling}
+\subsection{Entities and Attributes}
+The model has ten entities: six strong entities and four weak entities (Quotation, PO Approval, Goods Receipt and Invoice), whose primary key includes the key of the entity they belong to.
+\begingroup\small
+\begin{longtable}{@{}>{\bfseries}p{3.2cm}p{3.4cm}p{8.8cm}@{}}
+\toprule
+Entity & Type & Attributes (PK = primary key, FK = foreign key, UQ = unique)\\ \midrule\endhead
+DEPARTMENT & Strong & dept\_id (PK), name (UQ), monthly\_budget\\
+EMPLOYEE & Strong & employee\_id (PK), dept\_id (FK), name, role, email (UQ), password\_hash\\
+ITEM & Strong & item\_id (PK), name, specs, unit, stock\_qty, reorder\_level, inspection\_days\\
+SUPPLIER & Strong & supplier\_id (PK), name, phone, address, fbr\_registered, visit\_done, induction\_status\\
+INDENT & Strong & indent\_id (PK), item\_id (FK), requested\_by (FK), qty, type, status, created\_on\\
+PURCHASE\_ORDER & Strong & po\_id (PK), (indent\_id, supplier\_id) (FK to QUOTATION), created\_by (FK), qty, rate, po\_date, delivery\_due, status\\
+QUOTATION & Weak (owner: INDENT) & indent\_id (PK, FK), supplier\_id (PK, FK), rfq\_no (UQ), quoted\_rate, discount, negotiated\_rate, is\_selected, quoted\_on\\
+PO\_APPROVAL & Weak (owner: PURCHASE\_ORDER) & po\_id (PK, FK), level (PK), approver\_id (FK), status, acted\_on\\
+GOODS\_RECEIPT & Weak (owner: PURCHASE\_ORDER) & po\_id (PK, FK), grn\_seq (PK), confirmed\_by (FK), received\_qty, accepted\_qty, rejected\_qty, received\_on, inspection\_due\_on, status\\
+INVOICE & Weak (owner: PURCHASE\_ORDER) & po\_id (PK, FK), invoice\_no (PK), booked\_by (FK), amount, invoice\_date, status, paid\_on\\
+\bottomrule
+\end{longtable}
+\endgroup
+
+\subsection{Relationships, Cardinality and Participation}
+In every relationship the entity on the ``one'' side is the parent. The parent participates partially (it may have no children yet) and the child participates totally, because its foreign key is mandatory. The only exception is \texttt{PURCHASE\_ORDER}--\texttt{PO\_APPROVAL}, where the parent also participates totally, since every order needs at least one approval level (four at YTM). All relationships are one-to-many, so no junction table is needed; the many-to-many link between indents and suppliers is resolved by the weak entity \texttt{QUOTATION}.
+\begingroup\small
+\begin{longtable}{@{}>{\bfseries}p{2.2cm}p{3.3cm}p{1.5cm}p{2.2cm}p{5.7cm}@{}}
+\toprule
+Relationship & Parent : Child & Cardinality & Participation & Meaning\\ \midrule\endhead
+employs & DEPARTMENT : EMPLOYEE & 1 : N & Parent partial, child total & A department employs many employees; each employee belongs to one department\\
+requested in & ITEM : INDENT & 1 : N & Parent partial, child total & An indent is for one item; an item appears in many indents\\
+raises & EMPLOYEE : INDENT & 1 : N & Parent partial, child total & An employee raises many indents; each indent has one requester\\
+has (identifying) & INDENT : QUOTATION & 1 : N & Parent partial, child total & An indent collects many quotations\\
+submits & SUPPLIER : QUOTATION & 1 : N & Parent partial, child total & A supplier submits many quotations; one per indent\\
+results in & INDENT : PURCHASE\_ORDER & 1 : N & Parent partial, child total & An indent normally results in one purchase order, and in more than one when the quantity is split between suppliers or lots (BR6)\\
+supplies & SUPPLIER : PURCHASE\_ORDER & 1 : N & Parent partial, child total & A supplier receives many orders\\
+creates & EMPLOYEE : PURCHASE\_ORDER & 1 : N & Parent partial, child total & An employee creates many orders\\
+needs (identifying) & PURCHASE\_ORDER : PO\_APPROVAL & 1 : N (at least one) & Parent total, child total & An order needs several approval levels (four at YTM)\\
+acts on & EMPLOYEE : PO\_APPROVAL & 1 : N & Parent partial, child total & An employee acts as approver on many approval levels\\
+fulfilled by (identifying) & PURCHASE\_ORDER : GOODS\_RECEIPT & 1 : N & Parent partial, child total & Partial deliveries give many receipts per order\\
+confirms & EMPLOYEE : GOODS\_RECEIPT & 1 : N & Parent partial, child total & An employee confirms many receipts\\
+billed by (identifying) & PURCHASE\_ORDER : INVOICE & 1 : N & Parent partial, child total & An order can be billed by one or more invoices\\
+books & EMPLOYEE : INVOICE & 1 : N & Parent partial, child total & An employee books many invoices\\
+\bottomrule
+\end{longtable}
+\endgroup
+
+\subsection{ER Diagram (Crow's Foot Notation)}
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth,height=0.8\textheight,keepaspectratio]{ERD_CrowsFoot_v2.png}
+\caption{ER diagram of the Procure-to-Stock Management System (Crow's Foot notation; weak entities have a double border).}
+\end{figure}

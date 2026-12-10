@@ -1,0 +1,1438 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[margin=0.85in]{geometry}
+\usepackage{listings,longtable,booktabs,array,tabularx,graphicx,pdflscape,xcolor,float,caption,fancyhdr}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc,fit,shapes.geometric,shadows,backgrounds,decorations.pathreplacing}
+\usepackage{amssymb}
+\usepackage{enumitem}
+\usepackage[hidelinks]{hyperref}
+\lstset{basicstyle=\ttfamily\scriptsize,breaklines=true,columns=fullflexible,frame=single,language=SQL,
+  keywordstyle=\color{blue!60!black},commentstyle=\color{gray},showstringspaces=false,keepspaces=true,
+  xleftmargin=0pt,framexleftmargin=2pt,aboveskip=6pt,belowskip=6pt}
+\setlength{\parindent}{0pt}\setlength{\parskip}{4pt}
+\renewcommand{\arraystretch}{1.12}
+\pagestyle{fancy}\fancyhf{}
+\fancyhead[L]{\small CS 341 Database Systems -- Final Report}
+\fancyhead[R]{\small Procure-to-Stock Management System}
+\fancyfoot[C]{\thepage}
+\setlength{\headheight}{14pt}
+
+\begin{document}
+\begin{titlepage}
+\thispagestyle{empty}
+\centering
+\vspace*{1.2cm}
+{\large\bfseries Institute of Business Administration (IBA), Karachi}\\[4pt]
+{\large\bfseries CS 341 -- Database Systems}\\[2pt]
+{\large Fall 2026}\\[1.6cm]
+{\fontsize{26}{32}\selectfont\bfseries Procure-to-Stock\\Management System}\\[8pt]
+{\large (Supply Chain: Indent to Invoice)}\\[1.4cm]
+{\large\bfseries Course Project: Final Report}\\[1.6cm]
+\begin{tabular}{@{}lc@{}}
+\toprule
+\textbf{Team member} & \textbf{ERP}\\ \midrule
+Muzamil Sajjad & 29350\\
+Muhammad Umair & 29341\\
+Ajeet Kumar & 30559\\
+\bottomrule
+\end{tabular}\\[1.4cm]
+{\large Instructor: Abeera Tariq}\\[4pt]
+{\large December 2026}
+\end{titlepage}
+
+\tableofcontents
+\clearpage
+
+\setcounter{section}{1}
+% ===== Section 2: Business Scenario and Research =====
+\section{Business Scenario and Research}
+\subsection{Business Domain, Problem and Purpose}
+\textbf{Industry.} Supply chain, specifically the procurement (purchasing) and receiving function of a manufacturing company. Our reference is the purchase department of a textile company, Yunus Textile Mills (YTM).
+
+\textbf{Problem.} A purchase passes through many hands and many documents: a department raises a need, suppliers are asked for quotations, an order is approved at one or more levels, goods arrive in full or in parts and must be inspected, and the supplier's invoice must be matched and paid. When this is handled in spreadsheets, e-mails and paper, the common problems are purchases above the department budget, orders sent without proper approval, too few quotations, partial or rejected deliveries that are not recorded, material that is not inspected in time, stock that runs out before reordering, and invoices that do not match what was ordered and received.
+
+\textbf{Purpose.} An OLTP application backed by a PostgreSQL database that records the complete flow Indent $\rightarrow$ Quotation $\rightarrow$ Purchase Order $\rightarrow$ PO Approval $\rightarrow$ Goods Receipt $\rightarrow$ Invoice in one place, enforces the approval, budget and quotation rules, and raises a reorder indent when stock falls to the reorder level.
+
+\textbf{Significance.} One trusted record of who requested, quoted, approved, received and billed each purchase; controlled spending per department; fewer stock-outs; and a traceable basis for choosing suppliers.
+
+\subsection{Interview Details}
+\begin{center}\small
+\begin{tabularx}{\textwidth}{@{}>{\bfseries}p{3.0cm}X@{}}
+\toprule
+Interviewee & Muhammad Hanzalah\\
+Designation & Senior Executive, Supply Chain, Yunus Textile Mills (YTM)\\
+Email & muhammad.hanzalah@yunustextile.com\\
+Phone & +92 324 9293002\\
+LinkedIn & Not available: the interviewee has no LinkedIn account. His professional credential is the official company e-mail address and designation given above.\\
+Date and mode & 6 November 2026; audio recording (submitted separately as \texttt{Interview\_YTM\_Hanzalah.mp3})\\
+Interviewers & Muzamil Sajjad, Ajeet Kumar\\
+\bottomrule
+\end{tabularx}
+\end{center}
+\textit{Because the interviewee has no LinkedIn account, a scan of his company business card is submitted together with the audio recording as alternative proof of identity and role.}
+
+\subsection{Interview Findings}
+The interviewee works in the Supply Chain department of YTM. The company now runs mostly on SAP, while some older matters still run on Oracle in the background. The interview was held in Urdu and English; the findings below are summarised from it.
+\begin{enumerate}
+\item \textbf{Role-based access.} SAP has separate modules and screens for each department. Supply Chain creates purchase orders, while Finance books invoices. A person sees only the transactions of his own department.
+\item \textbf{Purchase requisition (indent).} A purchase starts with a Purchase Requisition (PR). Workers in a department (for example Mechanical) tell the department coordinator what they need, and the coordinator enters the PR in the system. Items are then issued from Stores, and the system also shows how often an item is used.
+\item \textbf{Item details.} The price depends on item details such as material and size, so these must be known before quotations are asked.
+\item \textbf{Quotations (RFQ).} Prices are collected through a Request for Quotation. In SAP a separate RFQ with its own number is created for each vendor. The quoted price and the supplier's discount are entered against that RFQ. The number of quotations depends on the size of the order: for a small order (for example about 100 screws) two suppliers may be enough. The supplier with the lowest suitable price is negotiated with, and the internal KPI requires negotiation of at least 8 percent.
+\item \textbf{Purchase order.} After negotiation the RFQ is converted into a purchase order for the selected supplier. When saved, it enters the approval hierarchy.
+\item \textbf{Approval hierarchy.} The order goes to four levels in turn: the Line Manager, the General Manager, the General Manager of the requesting department, and finally the Chief Supply Chain Officer. The requesting department's GM is included to monitor the monthly budget: the amount approved, the amount already used, and what remains.
+\item \textbf{Delivery time.} After approval the order is sent to the supplier with a delivery target. For ordinary market items the target is 15 days, with up to 25 days allowed internally as a safety buffer. Late delivery affects the department's KPI.
+\item \textbf{New supplier induction.} A new supplier fills a Supplier Induction Form (including quality-management information) and supplies documents such as the CNIC copy, bank certificate and Certificate of Incorporation. The company also makes a physical visit to check the supplier's capability, because a supplier that cannot deliver the full quantity can stop production (the interviewee gave the example of a zipper supplier delivering 2,500 of 5,000 pieces). The Line Manager and the Chief Supply Chain Officer sign the papers, and the SAP team then adds the supplier to the system. Suppliers that are not registered with the FBR are not used.
+\item \textbf{Inspection time limit and GRN posting.} The inspection time is not the same for every item: it depends on the item. For example, electronic components such as an IC get about five days, because they can only be tested once they are fitted on a card. The GRN is not posted until the user confirms that the material is acceptable. If the user does not respond within the window, the GRN posts automatically. Partial delivery is possible (see the zipper example above) and items can be rejected.
+\item \textbf{Invoice.} Invoices are booked by Finance against the order (in SAP, transaction MIRO).
+\end{enumerate}
+\textbf{How the findings shaped the design}
+\begingroup\small
+\begin{longtable}{@{}p{5.3cm}p{10.2cm}@{}}
+\toprule
+\textbf{Finding} & \textbf{Effect on the design}\\ \midrule\endhead
+Different users, different screens & \texttt{EMPLOYEE.role} drives which screens each user gets\\
+Department coordinator enters the requisition; department budget is monitored & \texttt{INDENT} (the PR) with \texttt{requested\_by}; \texttt{DEPARTMENT.monthly\_budget}; \texttt{EMPLOYEE.dept\_id}\\
+Price depends on material and size & \texttt{ITEM.specs}, \texttt{ITEM.unit}; stock issued from Stores in \texttt{ITEM.stock\_qty}\\
+Separate RFQ number per vendor, quoted price, discount, negotiation, selection & \texttt{QUOTATION} keyed by (indent, supplier) with \texttt{rfq\_no}, \texttt{quoted\_rate}, \texttt{discount}, \texttt{negotiated\_rate}, \texttt{is\_selected}\\
+RFQ converted to PO & \texttt{PURCHASE\_ORDER} references the selected \texttt{QUOTATION} (\texttt{indent\_id}, \texttt{supplier\_id}) and stores the rate\\
+Four approval levels & \texttt{PO\_APPROVAL} with one row per level and its \texttt{approver\_id}\\
+Delivery target of 15 to 25 days & \texttt{PURCHASE\_ORDER.delivery\_due}\\
+FBR registration, physical visit, induction and sign-off & \texttt{SUPPLIER.fbr\_registered}, \texttt{SUPPLIER.visit\_done}, \texttt{SUPPLIER.induction\_status}\\
+Inspection, rejection, partial delivery & \texttt{GOODS\_RECEIPT} with \texttt{grn\_seq}, \texttt{received\_qty}, \texttt{accepted\_qty}, \texttt{rejected\_qty}, \texttt{status}\\
+Inspection time depends on the item; GRN posted only on user confirmation, auto-post on timeout & \texttt{ITEM.inspection\_days} (per item, e.g.\ 5 days for an IC); \texttt{GOODS\_RECEIPT.inspection\_due\_on}; \texttt{GOODS\_RECEIPT.status} moves from ``pending inspection'' to ``posted'' on confirmation or timeout\\
+Finance books the invoice & \texttt{INVOICE} with \texttt{booked\_by}, \texttt{status}, \texttt{paid\_on}\\
+\bottomrule
+\end{longtable}
+\endgroup
+The \textit{reorder\_level} of an item was not discussed in the interview and is added from standard supply chain practice.
+
+\subsection{Comparison of Existing Systems}
+We compared two widely used systems in the domain: Odoo (Purchase and Inventory) and SAP MM (Materials Management), the system used by our interviewee's company. The comparison is at a general level.
+\begingroup\small
+\begin{longtable}{@{}>{\bfseries}p{2.5cm}p{6.2cm}p{6.7cm}@{}}
+\toprule
+Aspect & Odoo Purchase / Inventory & SAP MM\\ \midrule\endhead
+Target users & Small and medium companies & Large enterprises\\
+Purchase flow & Request for quotation $\rightarrow$ purchase order $\rightarrow$ receipt $\rightarrow$ vendor bill & Purchase requisition (PR), separate RFQ per vendor, purchase order, goods receipt, invoice verification\\
+Quotation comparison & Basic comparison of vendor offers & Detailed quotation comparison and vendor evaluation\\
+Approval & Simple approval, mainly by order amount & Multi-level approval hierarchy with configurable release rules\\
+Goods receipt & Receipts with back-orders for partial delivery & Receipts against orders with partial delivery and returns\\
+Stock and reorder & Minimum and maximum reordering rules & Reorder-point planning and material requirements planning\\
+Budget control & Limited in the standard setup & Strong cost-centre and budget control\\
+Supplier onboarding & Basic vendor records & Structured vendor master and approval process\\
+Strengths & Easy to set up, modern interface, modular, lower cost & Very complete, strong controls and audit trail, proven at scale\\
+Limitations & Controls such as multi-level approval and inspection deadlines need extra modules or customisation; a large product for one department & Costly, complex, long training, hard and slow to customise\\
+\bottomrule
+\end{longtable}
+\endgroup
+\textit{Sources: the official documentation of both products (Odoo documentation, https://www.odoo.com/documentation; SAP Help Portal, https://help.sap.com) and the interviewee's description of how SAP is used at YTM.}
+
+% ===== Section 3: Business Rules and Use Cases =====
+\section{Business Rules and Use Cases}
+\subsection{Business Rules}
+\begingroup\small
+\begin{longtable}{@{}>{\bfseries}p{1.1cm}p{14.4cm}@{}}
+\toprule
+ID & Rule\\ \midrule\endhead
+BR1 & Every employee belongs to one department, and each department has a monthly budget. The General Manager of the requesting department checks the amount approved, the amount used and the amount remaining before approving a purchase order.\\
+BR2 & A purchase starts with an indent (purchase requisition) for one item with a quantity greater than zero, entered in the system by the requesting department.\\
+BR3 & Only suppliers that are FBR registered, have been physically visited and have completed induction (signed by the Line Manager and the Chief Supply Chain Officer) may be used for orders.\\
+BR4 & Quotations are requested from suppliers through RFQs, one RFQ per supplier with its own unique RFQ number. A supplier quotes only once per indent. The number of quotations depends on the size of the order (two may be enough for a small order).\\
+BR5 & Each quotation records the quoted rate and the supplier's discount, and the negotiated rate is the final rate agreed after negotiation. The internal target is to negotiate at least 8 percent.\\
+BR6 & A purchase order is created from one selected quotation of the indent: its supplier is the supplier who quoted that quotation, and its rate is that quotation's negotiated rate. If an indent is split into several orders (for example, the quantity is divided between suppliers or ordered in separate lots), each order draws on its own selected quotation of the same indent. The database enforces this with a composite foreign key from \texttt{PURCHASE\_ORDER} (\texttt{indent\_id}, \texttt{supplier\_id}) to \texttt{QUOTATION} (\texttt{indent\_id}, \texttt{supplier\_id}), so a purchase order cannot name a supplier who did not quote for that indent.\\
+BR7 & A purchase order passes through the approval levels in order: Line Manager, General Manager, General Manager of the requesting department, and Chief Supply Chain Officer. It is fully approved, and may be sent to the supplier, only after the last level approves. The creator of an order cannot approve it.\\
+BR8 & The delivery due date is agreed with the supplier after approval. The usual target for ordinary market items is 15 days, and up to 25 days is allowed in internal planning. Late delivery counts against the department's KPI.\\
+BR9 & Goods may arrive in several deliveries. Each receipt is numbered within its order. Received quantity equals accepted plus rejected quantity, and total accepted quantity cannot exceed the ordered quantity. Rejected material is returned to the supplier.\\
+BR10 & Received material is inspected within the item's inspection days, so the inspection due date is the receipt date plus these days. The GRN is posted only when the user confirms the material is acceptable; if the user does not respond within the inspection window, the GRN posts automatically. Accepted quantity increases stock, and when stock reaches the reorder level a new indent is raised.\\
+BR11 & Invoices are booked by Finance, only against an order that has accepted goods. The invoice number is unique within the order, and the invoice is marked paid only after it has been verified. All invoices of an order together cannot exceed the value of its accepted goods (accepted quantity times order rate).\\
+BR12 & Access is role based: Supply Chain staff create orders, and Finance staff book invoices. The requester, the approvers, the person who confirms receipt and the person who books the invoice should be different people.\\
+\bottomrule
+\end{longtable}
+\endgroup
+
+\subsection{Users and Main Tasks (Use Cases)}
+The role of each employee is stored in \texttt{EMPLOYEE.role}.
+\begingroup\small
+\begin{longtable}{@{}>{\bfseries}p{4.2cm}p{11.3cm}@{}}
+\toprule
+Role & Main tasks\\ \midrule\endhead
+Requester / department coordinator & Enter an indent (purchase requisition) for the department; track its status; confirm inspection of received goods\\
+Purchaser (Supply Chain) & Maintain suppliers and items; send RFQs and record quotations, discounts and negotiated rates; select the supplier; create the purchase order; follow up deliveries\\
+Approver (Line Manager, General Manager, department General Manager, Chief Supply Chain Officer) & Approve or reject a purchase order at the assigned level; the department General Manager checks the department budget\\
+Store / Inspection & Record each goods receipt; enter received, accepted and rejected quantity; confirm inspection; issue items; monitor stock and reorder level\\
+Finance & Book supplier invoices against orders; check amounts; record payment\\
+Administrator & Maintain departments and employees\\
+\bottomrule
+\end{longtable}
+\endgroup
+
+% ===== Section 4: Data Modeling =====
+\section{Data Modeling}
+\subsection{Entities and Attributes}
+The model has ten entities: six strong entities and four weak entities (Quotation, PO Approval, Goods Receipt and Invoice), whose primary key includes the key of the entity they belong to.
+\begingroup\small
+\begin{longtable}{@{}>{\bfseries}p{3.2cm}p{3.4cm}p{8.8cm}@{}}
+\toprule
+Entity & Type & Attributes (PK = primary key, FK = foreign key, UQ = unique)\\ \midrule\endhead
+DEPARTMENT & Strong & dept\_id (PK), name (UQ), monthly\_budget\\
+EMPLOYEE & Strong & employee\_id (PK), dept\_id (FK), name, role, email (UQ), password\_hash\\
+ITEM & Strong & item\_id (PK), name, specs, unit, stock\_qty, reorder\_level, inspection\_days\\
+SUPPLIER & Strong & supplier\_id (PK), name, phone, address, fbr\_registered, visit\_done, induction\_status\\
+INDENT & Strong & indent\_id (PK), item\_id (FK), requested\_by (FK), qty, type, status, created\_on\\
+PURCHASE\_ORDER & Strong & po\_id (PK), (indent\_id, supplier\_id) (FK to QUOTATION), created\_by (FK), qty, rate, po\_date, delivery\_due, status\\
+QUOTATION & Weak (owner: INDENT) & indent\_id (PK, FK), supplier\_id (PK, FK), rfq\_no (UQ), quoted\_rate, discount, negotiated\_rate, is\_selected, quoted\_on\\
+PO\_APPROVAL & Weak (owner: PURCHASE\_ORDER) & po\_id (PK, FK), level (PK), approver\_id (FK), status, acted\_on\\
+GOODS\_RECEIPT & Weak (owner: PURCHASE\_ORDER) & po\_id (PK, FK), grn\_seq (PK), confirmed\_by (FK), received\_qty, accepted\_qty, rejected\_qty, received\_on, inspection\_due\_on, status\\
+INVOICE & Weak (owner: PURCHASE\_ORDER) & po\_id (PK, FK), invoice\_no (PK), booked\_by (FK), amount, invoice\_date, status, paid\_on\\
+\bottomrule
+\end{longtable}
+\endgroup
+
+\subsection{Relationships, Cardinality and Participation}
+In every relationship the entity on the ``one'' side is the parent. The parent participates partially (it may have no children yet) and the child participates totally, because its foreign key is mandatory. The only exception is \texttt{PURCHASE\_ORDER}--\texttt{PO\_APPROVAL}, where the parent also participates totally, since every order needs at least one approval level (four at YTM). All relationships are one-to-many, so no junction table is needed; the many-to-many link between indents and suppliers is resolved by the weak entity \texttt{QUOTATION}.
+\begingroup\small
+\begin{longtable}{@{}>{\bfseries}p{2.2cm}p{3.3cm}p{1.5cm}p{2.2cm}p{5.7cm}@{}}
+\toprule
+Relationship & Parent : Child & Cardinality & Participation & Meaning\\ \midrule\endhead
+employs & DEPARTMENT : EMPLOYEE & 1 : N & Parent partial, child total & A department employs many employees; each employee belongs to one department\\
+requested in & ITEM : INDENT & 1 : N & Parent partial, child total & An indent is for one item; an item appears in many indents\\
+raises & EMPLOYEE : INDENT & 1 : N & Parent partial, child total & An employee raises many indents; each indent has one requester\\
+has (identifying) & INDENT : QUOTATION & 1 : N & Parent partial, child total & An indent collects many quotations\\
+submits & SUPPLIER : QUOTATION & 1 : N & Parent partial, child total & A supplier submits many quotations; one per indent\\
+results in & INDENT : PURCHASE\_ORDER & 1 : N & Parent partial, child total & An indent normally results in one purchase order, and in more than one when the quantity is split between suppliers or lots (BR6)\\
+supplies & SUPPLIER : PURCHASE\_ORDER & 1 : N & Parent partial, child total & A supplier receives many orders\\
+creates & EMPLOYEE : PURCHASE\_ORDER & 1 : N & Parent partial, child total & An employee creates many orders\\
+needs (identifying) & PURCHASE\_ORDER : PO\_APPROVAL & 1 : N (at least one) & Parent total, child total & An order needs several approval levels (four at YTM)\\
+acts on & EMPLOYEE : PO\_APPROVAL & 1 : N & Parent partial, child total & An employee acts as approver on many approval levels\\
+fulfilled by (identifying) & PURCHASE\_ORDER : GOODS\_RECEIPT & 1 : N & Parent partial, child total & Partial deliveries give many receipts per order\\
+confirms & EMPLOYEE : GOODS\_RECEIPT & 1 : N & Parent partial, child total & An employee confirms many receipts\\
+billed by (identifying) & PURCHASE\_ORDER : INVOICE & 1 : N & Parent partial, child total & An order can be billed by one or more invoices\\
+books & EMPLOYEE : INVOICE & 1 : N & Parent partial, child total & An employee books many invoices\\
+\bottomrule
+\end{longtable}
+\endgroup
+
+\subsection{ER Diagram (Crow's Foot Notation)}
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth,height=0.8\textheight,keepaspectratio]{ERD_CrowsFoot_v2.png}
+\caption{ER diagram of the Procure-to-Stock Management System (Crow's Foot notation; weak entities have a double border).}
+\end{figure}
+
+
+\section{Database Design and Implementation}
+% ============================================================
+%  Muzamil Sajjad's report section (database): Section 5
+%    5.1 Relational schema   5.2 Normalization   5.3 DDL and constraints
+%    5.4 Stored procedures   5.5 Triggers        5.6 Views
+%    5.7 Sample data         5.8 Testing the rules
+%  Needs: \usepackage{listings,longtable,booktabs,array,graphicx,pdflscape,xcolor}
+%  and the same \lstset{...} as in muzamil_sections_preview.tex.
+%  Replaces the old Section 4 content (4.1 - 4.3) of the Milestone 1 report.
+%  Figure file: Relational_Schema_v2.png
+% ============================================================
+
+\subsection{Relational Schema}
+The ten entities of the ER model became ten tables in PostgreSQL. A foreign key is written with $\rightarrow$; the primary key of each table is underlined in the diagram. The four weak entities have composite primary keys that include the key of their owner.
+\begin{center}\small
+\begin{tabular}{@{}p{0.97\textwidth}@{}}
+\texttt{DEPARTMENT} (\underline{dept\_id}, name, monthly\_budget)\\
+\texttt{EMPLOYEE} (\underline{employee\_id}, dept\_id$\rightarrow$DEPARTMENT, name, role, email, password\_hash)\\
+\texttt{ITEM} (\underline{item\_id}, name, specs, unit, stock\_qty, reorder\_level, inspection\_days)\\
+\texttt{SUPPLIER} (\underline{supplier\_id}, name, phone, address, fbr\_registered, visit\_done, induction\_status)\\
+\texttt{INDENT} (\underline{indent\_id}, item\_id$\rightarrow$ITEM, requested\_by$\rightarrow$EMPLOYEE, qty, type, status, created\_on)\\
+\texttt{QUOTATION} (\underline{indent\_id}$\rightarrow$INDENT, \underline{supplier\_id}$\rightarrow$SUPPLIER, rfq\_no, quoted\_rate, discount, negotiated\_rate, is\_selected, quoted\_on)\\
+\texttt{PURCHASE\_\allowbreak ORDER} (\underline{po\_id}, (indent\_id, supplier\_id)$\rightarrow$QUOTATION, created\_by$\rightarrow$EMPLOYEE, qty, rate, po\_date, delivery\_due, status)\\
+\texttt{PO\_\allowbreak APPROVAL} (\underline{po\_id}$\rightarrow$PURCHASE\_ORDER, \underline{level}, approver\_id$\rightarrow$EMPLOYEE, status, acted\_on)\\
+\texttt{GOODS\_\allowbreak RECEIPT} (\underline{po\_id}$\rightarrow$PURCHASE\_ORDER, \underline{grn\_seq}, confirmed\_by$\rightarrow$EMPLOYEE, received\_qty, accepted\_qty, rejected\_qty, received\_on, inspection\_due\_on, status)\\
+\texttt{INVOICE} (\underline{po\_id}$\rightarrow$PURCHASE\_ORDER, \underline{invoice\_no}, booked\_by$\rightarrow$EMPLOYEE, amount, invoice\_date, status, paid\_on)
+\end{tabular}
+\end{center}
+The pair (indent\_id, supplier\_id) of \texttt{PURCHASE\_\allowbreak ORDER} is one composite foreign key to \texttt{QUOTATION} (rule BR6), so an order can only name a supplier who quoted for that indent. Figure~\ref{fig:schema} shows the same schema as a diagram.
+
+\begin{landscape}
+\begin{figure}[p]
+\centering
+\includegraphics[width=0.95\linewidth,height=0.78\textheight,keepaspectratio]{Relational_Schema_v2.png}
+\caption{Relational schema of the Procure-to-Stock Management System (arrows point from a foreign key to the table it references; primary keys are underlined).}
+\label{fig:schema}
+\end{figure}
+\end{landscape}
+
+\subsection{Normalization up to 3NF}
+\begin{itemize}
+\item \textbf{1NF.} Every attribute is atomic and every table has a primary key. Repeating groups are separate rows: many quotations per indent, four approval levels per order, many receipts and invoices per order.
+\item \textbf{2NF.} In the tables with composite keys (\texttt{QUOTATION}, \texttt{PO\_\allowbreak APPROVAL}, \texttt{GOODS\_\allowbreak RECEIPT}, \texttt{INVOICE}) every non-key attribute depends on the whole key. For example, \texttt{approver\_\allowbreak id} depends on both the order and the level, and \texttt{rfq\_\allowbreak no} identifies one (indent, supplier) quotation. All other tables have a single-column key, so partial dependencies cannot occur.
+\item \textbf{3NF.} Descriptive data is stored once, in its own table: department name and budget only in \texttt{DEPARTMENT}, item specification and unit only in \texttt{ITEM}, supplier details and eligibility only in \texttt{SUPPLIER}. No non-key attribute depends on another non-key attribute, except for the deliberate exceptions below.
+\end{itemize}
+\textbf{Deliberate exceptions (stored for control and reporting).}
+\begin{itemize}
+\item \texttt{PURCHASE\_\allowbreak ORDER.rate} copies the negotiated rate of the selected quotation. It is a snapshot, so a later change to a quotation cannot alter an order that was already approved. The trigger T4 fills it, so it can never disagree with the quotation at creation time.
+\item \texttt{GOODS\_\allowbreak RECEIPT.rejected\_\allowbreak qty} can be calculated (received minus accepted). It is stored because it is read often, and the constraint \texttt{CHECK (received\_\allowbreak qty = accepted\_\allowbreak qty + rejected\_\allowbreak qty)} keeps it consistent once the receipt is posted.
+\item \texttt{GOODS\_\allowbreak RECEIPT.inspection\_\allowbreak due\_\allowbreak on} equals \texttt{received\_\allowbreak on} plus \texttt{ITEM.inspection\_\allowbreak days}. It is stored because the inspection deadline is read very often (to decide when a receipt posts automatically) and because the item's inspection days may change later, while the deadline that applied on arrival must stay the same. Trigger T9 sets it at insert and trigger T10 stops it from being changed.
+\item \texttt{QUOTATION.negotiated\_\allowbreak rate} is the final rate agreed with the supplier. It is entered by the purchaser and is not derived from \texttt{quoted\_\allowbreak rate} and \texttt{discount}, because the two may differ through rounding or a flat concession. It is controlled by \texttt{CHECK (negotiated\_\allowbreak rate > 0 AND negotiated\_\allowbreak rate <= quoted\_\allowbreak rate)}.
+\end{itemize}
+
+\subsection{DDL and Constraints}
+The full script is \texttt{procure\_\allowbreak to\_\allowbreak stock.sql}. It drops and recreates everything, so it can be run again at any time. It contains 10 tables, 2 helper functions, 14 triggers, 10 stored procedures, 7 views, 10 indexes and the sample data. The tables carry 10 primary keys, 13 foreign keys, 2 unique constraints, one case-insensitive unique index and 29 check constraints, besides the NOT NULL and DEFAULT clauses.
+\begin{longtable}{@{}p{2.6cm}p{4.3cm}p{8.4cm}@{}}
+\toprule
+\textbf{Kind} & \textbf{Where} & \textbf{Purpose} \\ \midrule \endhead
+Primary key & every table; composite on the four weak entities & Identifies a row. \texttt{(indent\_\allowbreak id, supplier\_\allowbreak id)} allows one quotation per supplier per indent; \texttt{(po\_\allowbreak id, level)}, \texttt{(po\_\allowbreak id, grn\_\allowbreak seq)} and \texttt{(po\_\allowbreak id, invoice\_\allowbreak no)} number the dependent rows inside an order (BR4, BR9, BR11). \\
+Foreign key & all relationships & Keeps references valid. The composite key \texttt{purchase\_\allowbreak order} $\rightarrow$ \texttt{quotation} enforces BR6; \texttt{po\_\allowbreak approval} and \texttt{quotation} cascade on delete of their parent. \\
+Unique & \texttt{department.name}, \texttt{lower(employee.email)}, \texttt{quotation.rfq\_\allowbreak no} & One RFQ number per quotation (BR4); one case-insensitive login e-mail per employee. \\
+Check (values) & status, role, type and level columns & Limits values to the allowed lists, for example the four PO approval levels and the nine employee roles. \\
+Check (numbers) & qty, rate, budget, stock, discount & Quantities and rates must be positive, stock cannot go negative, discount is 0 to 100 percent. \\
+Check (rules) & \texttt{quotation}, \texttt{goods\_\allowbreak receipt}, \texttt{invoice}, \texttt{po\_\allowbreak approval}, \texttt{purchase\_\allowbreak order} & Negotiated rate not above quoted rate; received = accepted + rejected (BR9); paid status needs a paid date (BR11); an approval row is pending without approver or acted with one; delivery due date not before the PO date. \\
+Index & foreign keys, status columns, \texttt{lower(employee.email)} & Speeds up joins and status filters; enforces case-insensitive e-mail uniqueness. \\
+\bottomrule
+\end{longtable}
+Selected statements from the script:
+\begin{lstlisting}
+CREATE TABLE quotation (
+    indent_id        INT           NOT NULL REFERENCES indent(indent_id) ON DELETE CASCADE,
+    supplier_id      INT           NOT NULL REFERENCES supplier(supplier_id),
+    rfq_no           VARCHAR(30)   NOT NULL UNIQUE,
+    quoted_rate      NUMERIC(12,2) NOT NULL CHECK (quoted_rate > 0),
+    discount         NUMERIC(5,2)  NOT NULL DEFAULT 0 CHECK (discount BETWEEN 0 AND 100),
+    negotiated_rate  NUMERIC(12,2),
+    is_selected      BOOLEAN       NOT NULL DEFAULT FALSE,
+    quoted_on        DATE          NOT NULL DEFAULT CURRENT_DATE,
+    PRIMARY KEY (indent_id, supplier_id),
+    CHECK (negotiated_rate IS NULL OR (negotiated_rate > 0 AND negotiated_rate <= quoted_rate))
+);
+\end{lstlisting}
+
+The composite foreign key that ties an order to a quotation of the same indent and supplier (BR6):
+\begin{lstlisting}
+ALTER TABLE purchase_order
+    ADD CONSTRAINT fk_po_quotation
+    FOREIGN KEY (indent_id, supplier_id) REFERENCES quotation(indent_id, supplier_id);
+\end{lstlisting}
+
+Approval rows, receipts and invoices carry the rules as check constraints:
+\begin{lstlisting}
+CREATE TABLE po_approval (
+    po_id        INT         NOT NULL REFERENCES purchase_order(po_id) ON DELETE CASCADE,
+    level        SMALLINT    NOT NULL CHECK (level BETWEEN 1 AND 4),
+    approver_id  INT         REFERENCES employee(employee_id),
+    status       VARCHAR(10) NOT NULL DEFAULT 'pending'
+                 CHECK (status IN ('pending','approved','rejected')),
+    acted_on     TIMESTAMP,
+    PRIMARY KEY (po_id, level),
+    CHECK ( (status = 'pending'  AND approver_id IS NULL     AND acted_on IS NULL)
+         OR (status <> 'pending' AND approver_id IS NOT NULL AND acted_on IS NOT NULL) )
+);
+\end{lstlisting}
+\begin{lstlisting}
+CREATE TABLE goods_receipt (
+    po_id              INT           NOT NULL REFERENCES purchase_order(po_id),
+    grn_seq            INT           NOT NULL,
+    confirmed_by       INT           REFERENCES employee(employee_id),
+    received_qty       NUMERIC(12,2) NOT NULL CHECK (received_qty > 0),
+    accepted_qty       NUMERIC(12,2) NOT NULL DEFAULT 0 CHECK (accepted_qty >= 0),
+    rejected_qty       NUMERIC(12,2) NOT NULL DEFAULT 0 CHECK (rejected_qty >= 0),
+    received_on        DATE          NOT NULL DEFAULT CURRENT_DATE,
+    inspection_due_on  DATE,
+    status             VARCHAR(20)   NOT NULL DEFAULT 'pending_inspection'
+                       CHECK (status IN ('pending_inspection','posted','rejected')),
+    PRIMARY KEY (po_id, grn_seq),
+    CHECK (status = 'pending_inspection' OR received_qty = accepted_qty + rejected_qty),
+    CHECK (status <> 'pending_inspection' OR (accepted_qty = 0 AND rejected_qty = 0)),
+    CHECK (status <> 'rejected' OR accepted_qty = 0)
+);
+\end{lstlisting}
+\begin{lstlisting}
+CREATE TABLE invoice (
+    po_id         INT           NOT NULL REFERENCES purchase_order(po_id),
+    invoice_no    VARCHAR(40)   NOT NULL,
+    booked_by     INT           NOT NULL REFERENCES employee(employee_id),
+    amount        NUMERIC(14,2) NOT NULL CHECK (amount > 0),
+    invoice_date  DATE          NOT NULL DEFAULT CURRENT_DATE,
+    status        VARCHAR(10)   NOT NULL DEFAULT 'submitted'
+                  CHECK (status IN ('submitted','verified','paid')),
+    paid_on       DATE,
+    PRIMARY KEY (po_id, invoice_no),
+    CHECK ((status = 'paid') = (paid_on IS NOT NULL))
+);
+\end{lstlisting}
+
+\subsection{Stored Procedures}
+The application never changes state with plain INSERT or UPDATE statements for the purchase flow. Every step calls one of ten stored procedures (PL/pgSQL functions) with \texttt{SELECT sp\_\allowbreak ...(...)}, and the triggers of Section~5.5 run inside them. This keeps all business rules in one place, the database.
+\begin{longtable}{@{}p{0.9cm}p{4.3cm}p{6.3cm}p{3.6cm}@{}}
+\toprule
+\textbf{No.} & \textbf{Procedure} & \textbf{Purpose} & \textbf{Used on screen} \\ \midrule \endhead
+P1 & \texttt{sp\_\allowbreak create\_\allowbreak po} & Marks the chosen quotation as selected and creates the order from it; the rate is copied from the negotiated rate and the four approval levels start. Returns the new \texttt{po\_\allowbreak id}. & Purchase Orders \\
+P2 & \texttt{sp\_\allowbreak approve\_\allowbreak po} & Approves or rejects one approval level of an order. & Approvals \\
+P3 & \texttt{sp\_\allowbreak send\_\allowbreak po} & Sends a fully approved order to the supplier with its delivery due date. & Purchase Orders \\
+P4 & \texttt{sp\_\allowbreak cancel\_\allowbreak po} & Cancels an order before any goods arrive; only the CSCO may do it. & Purchase Orders \\
+P5 & \texttt{sp\_\allowbreak receive\_\allowbreak goods} & Records a delivery at the gate and returns its receipt number. & Goods Receipt \\
+P6 & \texttt{sp\_\allowbreak confirm\_\allowbreak receipt} & The user confirms inspection with accepted and rejected quantities; the receipt is posted (or rejected when nothing is accepted). & Goods Receipt \\
+P7 & \texttt{sp\_\allowbreak auto\_\allowbreak post\_\allowbreak receipts} & Posts every receipt whose inspection window has ended (BR10) and returns how many were posted. The server runs it every hour. & Goods Receipt, server timer \\
+P8 & \texttt{sp\_\allowbreak issue\_\allowbreak item} & Issues stock from the store; refuses more than the stock available. A fall to the reorder level raises a reorder indent. & Items and Stock \\
+P9 & \texttt{sp\_\allowbreak book\_\allowbreak invoice} & Finance books a supplier invoice against an order. & Invoices \\
+P10 & \texttt{sp\_\allowbreak set\_\allowbreak invoice\_\allowbreak status} & Moves an invoice to verified and then to paid. & Invoices \\
+\bottomrule
+\end{longtable}
+Two helper functions support them: \texttt{fn\_\allowbreak min\_\allowbreak quotes(value)} gives the minimum number of quotations for an order of that value (2 below 100\,000, otherwise 3; the threshold is our assumption and is changed in this one place), and \texttt{fn\_\allowbreak dept\_\allowbreak spend(dept, month, exclude\_\allowbreak po)} gives the value already committed by a department in a month, which the budget check uses. Procedure P1 as an example:
+\begin{lstlisting}
+CREATE OR REPLACE FUNCTION sp_create_po(p_indent INT, p_supplier INT, p_qty NUMERIC,
+                                        p_created_by INT, p_po_date DATE DEFAULT CURRENT_DATE)
+RETURNS INT LANGUAGE plpgsql AS $$
+DECLARE v_po INT;
+BEGIN
+    UPDATE quotation SET is_selected = TRUE
+     WHERE indent_id = p_indent AND supplier_id = p_supplier;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'Supplier % has no quotation for indent %', p_supplier, p_indent;
+    END IF;
+    INSERT INTO purchase_order (indent_id, supplier_id, created_by, qty, rate, po_date)
+    VALUES (p_indent, p_supplier, p_created_by, p_qty, 1, p_po_date)
+    RETURNING po_id INTO v_po;
+    RETURN v_po;
+END $$;
+\end{lstlisting}
+
+\subsection{Triggers}
+Fourteen triggers enforce business rules BR1 to BR12 inside the database, so a rule cannot be bypassed by any application or by a direct SQL statement. A trigger that rejects an action raises an exception whose text names the rule; the application shows it to the user unchanged.
+\begin{longtable}{@{}p{0.9cm}p{4.1cm}p{3.0cm}p{5.1cm}p{1.6cm}@{}}
+\toprule
+\textbf{No.} & \textbf{Trigger} & \textbf{Table and event} & \textbf{What it does} & \textbf{Rule} \\ \midrule \endhead
+T1 & \texttt{trg\_\allowbreak indent\_\allowbreak check} & indent, before insert & Only a department coordinator raises an indent (the store may raise a reorder indent). & BR2 \\
+T2 & \texttt{trg\_\allowbreak quotation\_\allowbreak check} & quotation, before insert / update of supplier & Only suppliers that are induction-approved, FBR registered and visited may quote; no quotation for a rejected indent. & BR3 \\
+T3 & \texttt{trg\_\allowbreak quotation\_\allowbreak after} & quotation, after insert & The first quotation moves the indent from open to quoted. & --- \\
+T4 & \texttt{trg\_\allowbreak po\_\allowbreak before\_\allowbreak insert} & purchase\_order, before insert & Only a purchaser creates an order; it needs a selected quotation with a negotiated rate and an eligible supplier; copies the rate; checks the minimum number of quotations; keeps the total ordered quantity within the indent quantity. & BR3--BR6, BR12 \\
+T5 & \texttt{trg\_\allowbreak po\_\allowbreak after\_\allowbreak insert} & purchase\_order, after insert & Creates the four approval rows and marks the indent as po\_created. & BR7 \\
+T6 & \texttt{trg\_\allowbreak po\_\allowbreak status\_\allowbreak guard} & purchase\_order, before update & Controls the status life cycle: approved only with four approvals, sent only from approved and with a delivery date, partial or closed only from sent, no cancellation after receipts, order terms frozen after approval starts. & BR7, BR8 \\
+T7 & \texttt{trg\_\allowbreak approval\_\allowbreak check} & po\_approval, before update & Levels in order; the right role at each level; the creator cannot approve; level 3 must be the GM of the requesting department; budget check before level 3 approves. & BR1, BR7 \\
+T8 & \texttt{trg\_\allowbreak approval\_\allowbreak after} & po\_approval, after update & Level 4 approved makes the order approved; any rejection rejects the order and returns the indent to quoted. & BR7 \\
+T9 & \texttt{trg\_\allowbreak receipt\_\allowbreak before\_\allowbreak insert} & goods\_receipt, before insert & Goods only against a sent order; numbers the receipt; sets the inspection due date; refuses a total above the ordered quantity. & BR9, BR10 \\
+T10 & \texttt{trg\_\allowbreak receipt\_\allowbreak before\_\allowbreak update} & goods\_receipt, before update & A posted receipt cannot change; a receipt is posted only with the user's confirmation, or after the inspection window has ended. & BR10 \\
+T11 & \texttt{trg\_\allowbreak receipt\_\allowbreak after\_\allowbreak update} & goods\_receipt, after update & A posted receipt adds the accepted quantity to stock and sets the order to partial or closed. & BR9, BR10 \\
+T12 & \texttt{trg\_\allowbreak item\_\allowbreak reorder} & item, after update of stock & When stock falls to the reorder level and no purchase is in progress, raises a reorder indent. & BR10 \\
+T13 & \texttt{trg\_\allowbreak invoice\_\allowbreak before\_\allowbreak insert} & invoice, before insert & Only Finance books invoices, and only for an order with accepted goods. & BR11, BR12 \\
+T14 & \texttt{trg\_\allowbreak invoice\_\allowbreak before\_\allowbreak update} & invoice, before update & Status moves only submitted, verified, paid; identity and amount are frozen; sets the paid date. & BR11 \\
+\bottomrule
+\end{longtable}
+Trigger T13 as an example:
+\begin{lstlisting}
+CREATE OR REPLACE FUNCTION trg_invoice_before_insert() RETURNS TRIGGER LANGUAGE plpgsql AS $$
+DECLARE v_role TEXT; v_accepted NUMERIC;
+BEGIN
+    SELECT role INTO v_role FROM employee WHERE employee_id = NEW.booked_by;
+    IF v_role IS DISTINCT FROM 'finance' THEN
+        RAISE EXCEPTION 'Only Finance can book an invoice (BR12)';
+    END IF;
+    SELECT COALESCE(SUM(accepted_qty), 0) INTO v_accepted
+      FROM goods_receipt WHERE po_id = NEW.po_id AND status = 'posted';
+    IF v_accepted <= 0 THEN
+        RAISE EXCEPTION 'PO % has no accepted goods yet; an invoice cannot be booked (BR11)', NEW.po_id;
+    END IF;
+    NEW.status  := 'submitted';
+    NEW.paid_on := NULL;
+    RETURN NEW;
+END $$;
+CREATE TRIGGER trg_invoice_before_insert BEFORE INSERT ON invoice
+    FOR EACH ROW EXECUTE FUNCTION trg_invoice_before_insert();
+\end{lstlisting}
+
+\paragraph{Concurrency.} Two users can act at the same moment, so the triggers take row locks (\texttt{SELECT ... FOR NO KEY UPDATE}) before they read and then write. The purchase order is locked while a receipt is numbered or confirmed and while an invoice is booked; the indent while an order is created from it; the order and the requesting department while an approval is checked against the budget. Stock issue already locks the item row (\texttt{sp\_issue\_item}). The second transaction waits for the first to finish and then sees its result. In a test with two simultaneous deliveries on one order, the old script failed with a duplicate receipt number; with the lock both are saved with different numbers.
+
+\subsection{Views}
+Seven views give the screens and reports ready-made answers, so the application does not repeat complex joins.
+\begin{longtable}{@{}p{1.0cm}p{4.0cm}p{6.5cm}p{3.5cm}@{}}
+\toprule
+\textbf{No.} & \textbf{View} & \textbf{Purpose} & \textbf{Used on screen} \\ \midrule \endhead
+V1 & \texttt{v\_\allowbreak po\_\allowbreak summary} & One row per order with item, supplier, department, value, approvals done, accepted and awaiting quantity and invoiced amount. & Purchase Orders \\
+V2 & \texttt{v\_\allowbreak supplier\_\allowbreak performance} & Orders, on-time and late deliveries and on-time percentage per supplier against the delivery due date (BR8). & Reports \\
+V3 & \texttt{v\_\allowbreak department\_\allowbreak spend} & Monthly budget, spend this month and remaining budget per department (BR1). & Reports \\
+V4 & \texttt{v\_\allowbreak negotiation\_\allowbreak savings} & Savings percentage of each negotiated quotation against the 8\% target (BR5). & Quotations, Reports \\
+V5 & \texttt{v\_\allowbreak low\_\allowbreak stock} & Items at or below their reorder level. & Dashboard, Items and Stock \\
+V6 & \texttt{v\_\allowbreak pending\_\allowbreak inspection} & Receipts waiting for inspection with the days left in the window (BR10). & Dashboard, Goods Receipt \\
+V7 & \texttt{v\_\allowbreak overdue\_\allowbreak indents} & Indents waiting without an order: reorder indents over 3 days, new indents over 15 days. & Reports \\
+\bottomrule
+\end{longtable}
+
+\subsection{Sample Data}
+The script loads fictional data to test the application. Dates are relative to the day the script is run. The purchase orders were created through the stored procedures, so every trigger rule was applied to the sample data too.
+\begin{center}
+\begin{tabular}{lrp{9.5cm}}
+\toprule
+\textbf{Table} & \textbf{Rows} & \textbf{Content} \\ \midrule
+department & 6 & Supply Chain, Mechanical, Electrical, Production, Finance, Stores, each with a monthly budget \\
+employee & 14 & One or more of every role: coordinators, purchasers, line manager, GM, department GMs, CSCO, store, finance, admin \\
+item & 8 & Hex screw, IC controller, zipper, bearing, hydraulic oil, V-belt, sewing needle, contactor, with stock, reorder level and inspection days (5 for the IC) \\
+supplier & 9 & Seven eligible suppliers, one pending induction (not FBR registered, not visited) and one blocked, to test BR3 \\
+indent & 7 & Open, quoted, with a purchase order, and rejected \\
+quotation & 12 & Two or three per indent; negotiated rates both above and below the 8\% target \\
+purchase\_order & 4 & See below \\
+po\_approval & 16 & Four levels for each of the four orders \\
+goods\_receipt & 4 & Posted, rejected-in-part and waiting for inspection \\
+invoice & 2 & One paid, one submitted \\
+\bottomrule
+\end{tabular}
+\end{center}
+The four orders cover every stage of the purchase flow:
+\begin{center}
+\begin{tabular}{clp{9.2cm}}
+\toprule
+\textbf{PO} & \textbf{Item} & \textbf{Situation} \\ \midrule
+1 & Hex screw & Complete cycle: four approvals, delivered on time, 1\,000 pieces accepted, invoice verified and paid; order closed. \\
+2 & IC controller & Partial delivery: 100 received, 95 accepted and 5 rejected; a second delivery of 100 still in inspection; invoice for the accepted part submitted. \\
+3 & Zipper & Supplier delivered only 2\,500 of 5\,000 pieces and late; the receipt was posted automatically after the inspection window. \\
+4 & Bearing & Waiting at approval level 3 (department GM) after the first two levels approved. \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\subsection{Testing the Rules}
+The script \texttt{test\_\allowbreak rules.sql} tries to break each rule and prints PASS when the database blocks the action. It runs inside a transaction that is rolled back, so the sample data stays unchanged. It contains 40 checks: invoice above the accepted value, wrong role, ineligible supplier, too few quotations, order for a supplier who did not quote, approval out of order, approval by the wrong department's GM, budget exceeded, sending an unapproved order, receiving more than ordered, posting a receipt without confirmation, paying an unverified invoice, negative stock, and the automatic reorder and automatic posting. All 40 pass. Examples of the output:
+\begin{lstlisting}
+PASS  BR3  supplier not FBR registered / not inducted cannot quote -> Supplier 5 is
+      not eligible: it must be induction-approved, FBR registered and visited (BR3)
+PASS  BR7  approving level 4 before level 3 -> Earlier approval levels must be
+      approved first (BR7)
+PASS  BR1  PO above the department monthly budget -> Department budget exceeded:
+      committed 0 + this PO 16400.0000 is above the monthly budget 1000.00 (BR1)
+PASS  BR9  total received above the ordered quantity -> Total received would exceed
+      the ordered quantity: 195.00 counted + 150.00 new > 200.00 ordered (BR9)
+PASS  BR11 invoice cannot be paid before it is verified -> Invoice cannot move from
+      submitted to paid; it must be verified before it is paid (BR11)
+\end{lstlisting}
+The application has its own test (\texttt{npm test}, 39 checks) that runs the same rules through the API.
+
+
+\section{Application Design and Flow}
+% ============================================================
+%  Umair's part of Section 6 (framework, PostgreSQL connection, API endpoints).
+%  In the report it comes first; Ajeet's subsections (ajeet_section6.tex) follow it.
+%  Needs: \usepackage{longtable,booktabs,array,enumitem,tikz}
+%  and \usetikzlibrary{positioning,arrows.meta}
+% ============================================================
+
+\subsection{Development Framework and Architecture}
+The application is a three-tier web application:
+\begin{center}
+\begin{tikzpicture}[node distance=1.15cm, box/.style={draw, rounded corners, minimum width=2.5cm, minimum height=1.5cm, align=center, font=\small, fill=blue!5}, >=stealth]
+  \node[box] (ui) {\textbf{React}\\frontend\\(browser)};
+  \node[box, right=of ui] (api) {\textbf{Node.js + Express}\\REST API\\(routes, role checks)};
+  \node[box, right=of api] (pg) {\textbf{pg driver}\\connection pool};
+  \node[box, right=of pg] (db) {\textbf{PostgreSQL}\\tables, triggers,\\procedures, views};
+  \draw[<->] (ui) -- node[above, font=\scriptsize]{JSON/HTTP} (api);
+  \draw[<->] (api) -- (pg);
+  \draw[<->] (pg) -- node[above, font=\scriptsize]{SQL} (db);
+\end{tikzpicture}
+\end{center}
+The React frontend runs in the browser and talks to a Node.js server written with the Express framework. The server talks to PostgreSQL through the \texttt{node-postgres} (\texttt{pg}) driver. We chose this stack because \texttt{pg} is the standard PostgreSQL client for Node.js, Express keeps each action in one small route function, and the browser never connects to the database directly, so the database password stays on the server.
+
+\subsection{How the Application Connects to PostgreSQL}
+\paragraph{Connection.} The server creates one shared \emph{connection pool} (\texttt{src/db.js}) with at most 10 connections. The settings (host, port, database name, user, password) are read from a \texttt{.env} file, so each team member can use his own local database without changing code.
+
+\paragraph{Running the system.}
+\begin{enumerate}
+ \item Install PostgreSQL and create an empty database named \texttt{procure\_\allowbreak to\_\allowbreak stock}.
+ \item Copy \texttt{.env.example} to \texttt{.env} and set the PostgreSQL user and password.
+ \item \texttt{npm install}, then \texttt{npm run init-db}. This runs the team's SQL script (tables, constraints, triggers, procedures, views and sample data).
+ \item \texttt{npm start}. The API listens on \texttt{http://localhost:4000/api}; the React app sends its requests there.
+\end{enumerate}
+
+\paragraph{Design decisions.}
+\begin{itemize}
+ \item \textbf{Business rules stay in the database.} The server does not repeat rules BR1 to BR12. For each action it calls the stored procedure written for it (for example \texttt{SELECT sp\_\allowbreak create\_\allowbreak po(\ldots)}) and the triggers decide whether the action is allowed. When a trigger raises an exception, the server returns its message to the user unchanged, for example: \emph{``Supplier 5 is not eligible: it must be induction-approved, FBR registered and visited (BR3)''}.
+ \item \textbf{Parameterised queries only.} Every value is passed as a bound parameter (\texttt{\$1}, \texttt{\$2}, \ldots) and never joined into the SQL text, which prevents SQL injection.
+ \item \textbf{All SQL in one file.} Every statement of the application is stored in \texttt{src/queries.js}. Section~7 of this report is generated from that file, so the report always matches the code.
+ \item \textbf{Role checks twice.} The employee's role is checked in the API (a clear ``not allowed'' answer, HTTP 403) and again by the database triggers (BR2, BR7, BR12), so a rule cannot be bypassed by calling the API directly.
+ \item \textbf{Login and authentication.} Each employee signs in with e-mail and password. Only a salted bcrypt hash is stored (\texttt{EMPLOYEE.password\_hash}, using the \texttt{pgcrypto} extension). A successful login returns a token signed with HMAC-SHA256 that expires after 8 hours; the frontend sends it as \texttt{Authorization: Bearer} with every request, so a caller cannot pose as another employee. The server loads role and department from \texttt{EMPLOYEE} on each request. The administrator sets and resets passwords (at least 8 characters).
+ \item \textbf{Automatic posting (BR10).} A timer on the server runs \texttt{sp\_\allowbreak auto\_\allowbreak post\_\allowbreak receipts()} every hour, which posts receipts whose inspection window has ended.
+ \item \textbf{Testing.} \texttt{npm test} resets the database and runs 39 automated checks that walk one purchase from indent to paid invoice and try to break the rules, including approval order, over-receipt, wrong role and paying an unverified invoice.
+\end{itemize}
+
+\paragraph{How database errors become API responses.}
+\begin{center}\small
+\begin{tabular}{l l l}
+\toprule
+\textbf{PostgreSQL error} & \textbf{HTTP status} & \textbf{Example}\\
+\midrule
+Rule raised by a trigger or procedure (P0001) & 400 & Approving level 4 before level 3 (BR7)\\
+Unique violation (23505) & 409 & Employee e-mail already used\\
+Foreign key violation (23503) & 409 & Deleting a department that has employees\\
+Deadlock / serialization failure (40P01, 40001) & 409 & Concurrent update; retry the request\\
+Check violation (23514) & 400 & Negotiated rate above the quoted rate\\
+Not-null violation (23502) & 400 & Missing required value\\
+Invalid value (22P02, 22003, 22007) & 400 & Text sent where a number is expected\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\subsection{API Endpoints}
+All endpoints except health and login need the signed token in the \texttt{Authorization} header. ``Procedure / view'' shows the database object the endpoint uses.
+\begingroup\small
+\begin{longtable}{>{\ttfamily\raggedright\arraybackslash}p{2.1cm} >{\ttfamily\raggedright\arraybackslash}p{5.3cm} >{\raggedright\arraybackslash}p{3.1cm} >{\raggedright\arraybackslash}p{3.0cm}}
+\toprule
+\textbf{Method} & \textbf{Path (under /api)} & \textbf{Allowed roles} & \textbf{Procedure / view}\\
+\midrule\endfirsthead
+\toprule
+\textbf{Method} & \textbf{Path (under /api)} & \textbf{Allowed roles} & \textbf{Procedure / view}\\
+\midrule\endhead
+GET & /health & everyone & --\\
+POST & /login & everyone & --\\
+GET & /dashboard & any user & v\_\allowbreak low\_\allowbreak stock, v\_\allowbreak pending\_\allowbreak inspection\\
+GET, POST, PUT, DELETE & /departments, /departments/:id & read: any; change: admin & --\\
+GET, POST, PUT, DELETE & /employees, /employees/:id & read: any; change: admin & --\\
+GET, POST, PUT, DELETE & /items, /items/:id & change: purchaser, store, admin & --\\
+POST & /items/:id/issue & store & sp\_\allowbreak issue\_\allowbreak item\\
+GET & /stock/low & any user & v\_\allowbreak low\_\allowbreak stock\\
+GET, POST, PUT, DELETE & /suppliers, /suppliers/:id & purchaser, admin; induction: line manager, CSCO, admin & --\\
+GET & /indents, /indents/:id & any (coordinator: own department) & --\\
+POST, PUT, DELETE & /indents, /indents/:id & coordinator, store & trigger T1\\
+POST & /indents/:id/reject & purchaser, line manager, CSCO, admin & --\\
+GET & /indents/:id/quotations & any user & v\_\allowbreak negotiation\_\allowbreak savings\\
+POST, PUT, DELETE & /indents/:id/\allowbreak quotations[/:supplierId] & purchaser & triggers T2, T3\\
+GET & /purchase-orders, /purchase-orders/\allowbreak :id & any user & v\_\allowbreak po\_\allowbreak summary\\
+POST & /purchase-orders & purchaser & sp\_\allowbreak create\_\allowbreak po\\
+GET & /approvals/pending & the four approver roles & --\\
+POST & /purchase-orders/\allowbreak :id/approve & the four approver roles & sp\_\allowbreak approve\_\allowbreak po\\
+POST & /purchase-orders/\allowbreak :id/send & purchaser & sp\_\allowbreak send\_\allowbreak po\\
+POST & /purchase-orders/\allowbreak :id/cancel & CSCO & sp\_\allowbreak cancel\_\allowbreak po\\
+GET & /receipts, /receipts/pending-inspection & any user & v\_\allowbreak pending\_\allowbreak inspection\\
+POST & /purchase-orders/\allowbreak :id/receipts & store & sp\_\allowbreak receive\_\allowbreak goods\\
+POST & /receipts/\allowbreak :po/:seq/confirm & coordinator, store & sp\_\allowbreak confirm\_\allowbreak receipt\\
+POST & /receipts/auto-post & store, admin & sp\_\allowbreak auto\_\allowbreak post\_\allowbreak receipts\\
+GET & /invoices & any user & --\\
+POST & /invoices & finance & sp\_\allowbreak book\_\allowbreak invoice\\
+POST & /invoices/:po/:no/status & finance & sp\_\allowbreak set\_\allowbreak invoice\_\allowbreak status\\
+GET & /reports/\allowbreak supplier-performance & any user & v\_\allowbreak supplier\_\allowbreak performance\\
+GET & /reports/department-spend & any user & v\_\allowbreak department\_\allowbreak spend\\
+GET & /reports/\allowbreak negotiation-savings & any user & v\_\allowbreak negotiation\_\allowbreak savings\\
+GET & /reports/overdue-indents & any user & v\_\allowbreak overdue\_\allowbreak indents\\
+\bottomrule
+\end{longtable}
+\endgroup
+
+% ============================================================
+%  Ajeet Kumar's report sections (frontend): Section 6 additions
+%    6.x User interface design, role menus, wireframes, user-flow diagram
+%  Needs: \usepackage{tikz,booktabs,tabularx,xcolor}
+%         \usetikzlibrary{arrows.meta,positioning,calc,fit}
+%  These subsections go into Section 6 after Umair's subsections.
+% ============================================================
+
+% ---------- helpers for the wireframes (names start with wf) ----------
+\newcommand{\wfsize}{\fontsize{6.5}{7.5}\selectfont}
+\tikzset{
+  wf/.style={draw=black!70, line width=0.4pt},
+  wftxt/.style={font=\wfsize, anchor=west, inner sep=1pt},
+  wfbtn/.style={draw=black!70, fill=gray!12, rounded corners=1.5pt, inner sep=2.2pt, font=\wfsize, anchor=west},
+  wfprim/.style={draw=black!80, fill=black!75, text=white, rounded corners=1.5pt, inner sep=2.2pt, font=\wfsize, anchor=west},
+  wfbox/.style={draw=black!50, fill=white, inner sep=2.5pt, font=\wfsize, anchor=west, align=left},
+  wfchip/.style={draw=black!50, fill=gray!15, rounded corners=3pt, inner sep=1.5pt, font=\wfsize, anchor=west},
+}
+\newcommand{\wfshell}[3]{%
+  \draw[wf, fill=white] (0,0) rectangle (12,6.4);
+  \fill[black!78] (0,0) rectangle (2.5,6.4);
+  \node[wftxt, text=white, font=\fontsize{6.8}{8}\selectfont\bfseries] at (0.1,6.05) {Procure-to-Stock};
+  \foreach \m [count=\i] in {#1} {%
+    \ifnum\i=#2 \fill[black!45] (0.06,5.83-0.4*\i) rectangle (2.44,6.17-0.4*\i); \fi
+    \node[wftxt, text=white] at (0.16,6.0-0.4*\i) {\m};}
+  \node[wftxt, text=white!80!black, align=left] at (0.12,0.5) {#3};
+}
+\newcommand{\wfhead}[2]{%
+  \node[wftxt, font=\fontsize{9}{10}\selectfont\bfseries] at (2.7,6.0) {#1};
+  \node[wftxt, text=black!60] at (2.7,5.62) {#2};}
+\newcommand{\wfthead}[2]{%
+  \fill[black!12] (2.7,#1-0.17) rectangle (11.85,#1+0.17);
+  \foreach \x/\t in {#2} {\node[wftxt, font=\wfsize\bfseries] at (\x,#1) {\t};}}
+\newcommand{\wfrow}[2]{%
+  \draw[black!25] (2.7,#1-0.21) -- (11.85,#1-0.21);
+  \foreach \x/\t in {#2} {\node[wftxt] at (\x,#1) {\t};}}
+\newcommand{\wfb}[3]{\node[wfbtn] at (#1,#2) {#3};}
+\newcommand{\wfp}[3]{\node[wfprim] at (#1,#2) {#3};}
+\newcommand{\wfc}[3]{\node[wfchip] at (#1,#2) {#3};}
+\newcommand{\wfdd}[4]{\node[wfbox, text width=\dimexpr#3cm-5pt\relax] at (#1,#2) {#4 \hfill $\vee$};}
+\newcommand{\wfin}[4]{\node[wfbox, text width=\dimexpr#3cm-5pt\relax] at (#1,#2) {\textcolor{black!45}{#4}};}
+\newcommand{\wflabel}[3]{\node[wftxt, font=\wfsize\bfseries] at (#1,#2) {#3};}
+\newcommand{\wfmodal}[5]{%
+  \draw[wf, fill=white, line width=0.8pt] (#1,#2) rectangle (#3,#4);
+  \node[wftxt, font=\fontsize{7.5}{8}\selectfont\bfseries] at (#1+0.15,#4-0.28) {#5};
+  \draw[black!30] (#1,#4-0.5) -- (#3,#4-0.5);}
+\newcommand{\wfuser}[3]{#1\\{}#2\\{}#3\\{}[Sign out]}
+
+\subsection{User Interface Design}
+The user interface is a React single-page application. It never talks to PostgreSQL directly; every action is a request to the Express API of Section~6.1, sent with the signed login token in the \texttt{Authorization} header. The design follows the findings of the interview with the supply chain executive at Yunus Textile Mills, where each department sees only its own screens.
+
+\begin{itemize}
+ \item \textbf{One menu per role.} After login the left menu lists only the screens the employee's role needs (Table~\ref{tab:rolemenus}). Buttons are shown only when the role may use them (for example, only the purchaser sees \emph{Create order}). This is for convenience; the API and the database triggers still enforce every rule.
+ \item \textbf{Business-rule messages are shown as they are.} When a trigger refuses an action (for example approving level~4 before level~3, BR7), the message from the database, including its rule number, appears in a red box in the form or as a message at the bottom of the screen.
+ \item \textbf{Status chips carry text and colour.} Each indent, order, receipt and invoice shows its status as a labelled chip (for example \emph{in approval}, \emph{pending inspection}, \emph{paid}), so the state is clear without relying on colour alone.
+ \item \textbf{Guidance where a rule applies.} The quotation form shows how many quotations an order of that value needs (2, or 3 from Rs~100,000, BR4); the saving against the 8\% target is shown beside each negotiated rate (BR5); the approval screen shows the department's remaining monthly budget (BR1); the inspection form shows the rejected quantity as received minus accepted (BR9).
+ \item \textbf{Numbers and dates.} Decimals arrive from the API as text and are converted with \texttt{Number()}; money is shown as Rs with thousands separators and dates as day--month--year.
+\end{itemize}
+
+\begin{table}[htbp]
+\centering\small
+\caption{Screens available to each role (menu after login).}\label{tab:rolemenus}
+\begin{tabularx}{\textwidth}{l X}
+\toprule
+\textbf{Role} & \textbf{Screens in the menu}\\
+\midrule
+Department coordinator & Dashboard, Indents, Purchase orders, Goods receipt, Items and stock, Reports\\
+Purchaser & Dashboard, Indents, Quotations, Purchase orders, Goods receipt, Invoices, Items and stock, Suppliers, Reports\\
+Line manager, General manager, Department GM, CSCO & Dashboard, Indents, Quotations, Purchase orders, \textbf{Approvals}, Items and stock, Reports (Suppliers for line manager and CSCO; Invoices for CSCO)\\
+Store / inspection & Dashboard, Indents, Purchase orders, Goods receipt, Items and stock, Reports\\
+Finance & Dashboard, Indents, Purchase orders, Invoices, Items and stock, Reports\\
+Administrator & all screens, including Departments and Employees\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Wireframes}
+Figures~\ref{fig:wf-login} to~\ref{fig:wf-reports} are low-fidelity wireframes of the screens. Grey boxes are buttons, dark boxes are the main action of the screen, and the dark panel on the left is the role menu. Each wireframe shows the menu of the role that uses the screen most. Screens that share one layout (Items, Suppliers, Departments, Employees) are shown together in Figure~\ref{fig:wf-master}.
+
+\begin{figure}[htbp]\centering
+\begin{tikzpicture}[scale=1.2, transform shape]
+  \draw[wf, fill=black!78] (0,0) rectangle (12,6.4);
+  \node[wftxt, text=white, font=\fontsize{14}{15}\selectfont\bfseries] at (0.6,4.9) {Procure-to-Stock};
+  \node[wftxt, text=white!85!black, text width=5cm] at (0.6,4.0) {One record of every purchase: who asked for it, who quoted, who approved, what arrived and what was paid.};
+  \foreach \s [count=\i] in {Indent,Quotation,Purchase order,Approval,Goods receipt,Invoice} {%
+    \pgfmathtruncatemacro{\cc}{mod(\i-1,2)}\pgfmathtruncatemacro{\rr}{floor((\i-1)/2)}
+    \node[wfchip, text=white, draw=white!60, fill=none] at (0.6+2.3*\cc, 2.9-0.55*\rr) {\s};}
+  \draw[wf, fill=gray!10] (6.6,1.1) rectangle (11.4,5.3);
+  \wflabel{6.85}{4.9}{Sign in}
+  \wflabel{6.85}{4.3}{E-mail}
+  \wfin{6.85}{3.85}{4.3}{name@example.com}
+  \wflabel{6.85}{3.25}{Password}
+  \wfin{6.85}{2.8}{4.3}{********}
+  \wfp{6.85}{1.8}{\hspace{1.6cm}Sign in\hspace{1.6cm}}
+\end{tikzpicture}
+\caption{Login screen. The employee enters an e-mail and password; after a successful login, the signed token is sent with each request.}\label{fig:wf-login}
+\end{figure}
+
+\begin{figure}[htbp]\centering
+\begin{tikzpicture}[scale=1.2, transform shape]
+  \wfshell{Dashboard,Indents,Purchase orders,Goods receipt,Items and stock,Reports}{1}{\wfuser{Farhan Ali}{Dept coordinator}{Mechanical}}
+  \wfhead{Good day, Farhan}{Work waiting at each stage of the purchase flow.}
+  \foreach \n/\t [count=\i] in {2/Indents waiting for quotations,1/Orders in approval,0/Approved orders ready to send,2/Orders awaiting delivery,1/Receipts waiting for inspection,1/Items at or below reorder level,1/Invoices not yet paid} {%
+    \pgfmathtruncatemacro{\c}{mod(\i-1,3)}\pgfmathtruncatemacro{\r}{floor((\i-1)/3)}
+    \draw[wf, fill=white] (2.7+3.1*\c,4.0-1.5*\r) rectangle (5.6+3.1*\c,5.3-1.5*\r);
+    \node[font=\fontsize{13}{14}\selectfont\bfseries, anchor=west] at (2.85+3.1*\c,4.95-1.5*\r) {\n};
+    \node[wftxt, text=black!65, text width=2.5cm, anchor=north west] at (2.85+3.1*\c,4.6-1.5*\r) {\t};}
+\end{tikzpicture}
+\caption{Dashboard. Seven cards count the work waiting at each stage of the flow (data from the dashboard query). Each card opens the screen where that work is done.}\label{fig:wf-dash}
+\end{figure}
+
+\begin{figure}[htbp]\centering
+\begin{tikzpicture}[scale=1.2, transform shape]
+  \wfshell{Dashboard,Indents,Purchase orders,Goods receipt,Items and stock,Reports}{2}{\wfuser{Farhan Ali}{Dept coordinator}{Mechanical}}
+  \wfhead{Indents}{Purchase requests of Mechanical.}
+  \wfdd{7.9}{5.95}{2.1}{All statuses} \wfp{10.2}{5.95}{New indent}
+  \wfthead{4.85}{2.8/No.,3.3/Item,4.8/Quantity,6.0/Status,7.3/Requested,8.7/Quotes,9.6/Actions}
+  \wfrow{4.4}{2.8/\#8,3.3/Contactor,4.8/50 pcs,7.3/Farhan Ali,8.7/0}  \wfc{6.0}{4.4}{open}  \wfb{9.6}{4.4}{Edit} \wfb{10.25}{4.4}{Withdraw}
+  \wfrow{3.95}{2.8/\#4,3.3/Bearing,4.8/20 pcs,7.3/Farhan Ali,8.7/2}  \wfc{6.0}{3.95}{po created}
+  \wfrow{3.5}{2.8/\#5,3.3/Hyd. Oil,4.8/4 drum,7.3/Farhan Ali,8.7/0}  \wfc{6.0}{3.5}{open}  \wfb{9.6}{3.5}{Edit} \wfb{10.25}{3.5}{Withdraw}
+  \wfmodal{5.6}{0.25}{11.6}{2.95}{New indent}
+  \wflabel{5.8}{2.0}{Item} \wfdd{6.95}{2.0}{4.4}{Choose an item}
+  \wflabel{5.8}{1.45}{Quantity} \wfin{6.95}{1.45}{1.8}{0}
+  \wfb{8.8}{0.6}{Cancel} \wfp{9.7}{0.6}{Save indent}
+\end{tikzpicture}
+\caption{Indents screen (coordinator). The list shows item, quantity, type, status and quotation count. \emph{New indent} opens a form (shown); \emph{Edit} and \emph{Withdraw} appear only on open indents without quotations.}\label{fig:wf-indents}
+\end{figure}
+
+\begin{figure}[htbp]\centering
+\begin{tikzpicture}[scale=1.2, transform shape]
+  \wfshell{Dashboard,Indents,Quotations,Purchase orders,Goods receipt,Invoices,Items and stock,Suppliers,Reports}{3}{\wfuser{Ayesha Khan}{Purchaser}{Supply Chain}}
+  \wfhead{Quotations}{One RFQ per supplier.}
+  \wfdd{6.0}{5.95}{3.5}{\#5 Hydraulic Oil 4 drum} \wfp{9.8}{5.95}{Add quotation}
+  \node[wftxt, text=black!60] at (2.7,5.3) {Needs 2 quotations (3 from Rs 100000).};
+  \wfthead{4.85}{2.8/RFQ,4.0/Supplier,5.5/Quoted,6.7/Negotiated,8.3/Saving,9.3/Actions}
+  \wfrow{4.4}{2.8/RFQ-5-2,4.0/Metro Ind.,5.5/Rs 12000,6.7/Rs 11000}  \wfc{8.3}{4.4}{8.33\%} \wfb{9.3}{4.4}{Edit} \wfp{9.95}{4.4}{Create order}
+  \wfrow{3.95}{2.8/RFQ-5-3,4.0/Digital Co.,5.5/Rs 12500,6.7/Rs 11200}  \wfc{8.3}{3.95}{10.4\%} \wfb{9.3}{3.95}{Edit} \wfb{9.95}{3.95}{Create order}
+  \wfmodal{5.6}{0.25}{11.6}{3.15}{Create purchase order}
+  \node[wftxt] at (5.8,2.15) {Hydraulic Oil, Metro Ind., Rs 11000 per drum.};
+  \wflabel{5.8}{1.7}{Quantity} \wfin{6.95}{1.7}{1.4}{4}
+  \node[wftxt] at (8.6,1.7) {Order value: Rs 44000};
+  \node[wftxt, text=black!60] at (5.8,1.2) {Needs at least 2 quotations; the indent has 2.};
+  \wfb{8.8}{0.6}{Cancel} \wfp{9.7}{0.6}{Create order}
+\end{tikzpicture}
+\caption{Quotations screen (purchaser). The purchaser picks an indent, adds a quotation per eligible supplier, enters the negotiated rate and creates the purchase order from the chosen quotation (form shown).}\label{fig:wf-quot}
+\end{figure}
+
+\begin{figure}[htbp]\centering
+\begin{tikzpicture}[scale=1.2, transform shape]
+  \wfshell{Dashboard,Indents,Quotations,Purchase orders,Goods receipt,Invoices,Items and stock,Suppliers,Reports}{4}{\wfuser{Ayesha Khan}{Purchaser}{Supply Chain}}
+  \wfhead{Purchase orders}{Every order from approval to payment.}
+  \wfdd{9.7}{5.95}{2.1}{All statuses}
+  \wfthead{4.85}{2.8/PO,3.3/Item,4.4/Supplier,5.8/Value,7.0/Approvals,8.5/Status,9.9/Received}
+  \wfrow{4.4}{2.8/\#5,3.3/Hyd. Oil,4.4/Metro Ind.,5.8/Rs 44000,7.0/4 of 4,9.9/0 of 4}  \wfc{8.5}{4.4}{approved}
+  \wfrow{3.95}{2.8/\#4,3.3/Bearing,4.4/Metro Ind.,5.8/Rs 60000,7.0/2 of 4,9.9/0 of 20}  \wfc{8.5}{3.95}{in approval}
+  \wfmodal{3.0}{0.25}{11.8}{3.6}{Purchase order \#5}
+  \node[wftxt] at (3.2,2.65) {Level 1 Line manager: approved\quad Level 2 General manager: approved};
+  \node[wftxt] at (3.2,2.3) {Level 3 Department GM: approved\quad Level 4 CSCO: approved};
+  \node[wftxt, text=black!60] at (3.2,1.8) {Goods receipts: none yet.\quad Invoices: none booked.};
+  \wflabel{3.2}{1.25}{Delivery due date} \wfin{5.6}{1.25}{1.7}{2026-12-21} \wfp{7.6}{1.25}{Send to supplier}
+\end{tikzpicture}
+\caption{Purchase orders screen. The list shows progress of each order; opening an order shows its approvals, receipts and invoices. The purchaser can send an approved order with a delivery date (the CSCO sees a \emph{Cancel order} button instead).}\label{fig:wf-po}
+\end{figure}
+
+\begin{figure}[htbp]\centering
+\begin{tikzpicture}[scale=1.2, transform shape]
+  \wfshell{Dashboard,Indents,Quotations,Purchase orders,Approvals,Items and stock,Suppliers,Reports}{5}{\wfuser{Tariq Mehmood}{Line manager}{Supply Chain}}
+  \wfhead{Approvals}{Orders waiting at your level (Line manager).}
+  \wfthead{4.85}{2.8/PO,3.3/Item,4.6/Supplier,6.3/Dept,7.6/Value,8.7/Budget left,9.95/Decision}
+  \wfrow{4.4}{2.8/\#5,3.3/Hyd. Oil,4.6/Metro Ind.,6.3/Mechanical,7.6/Rs 44000,8.7/Rs 1.94M} \wfp{9.95}{4.4}{Approve} \wfb{10.98}{4.4}{Reject}
+  \wfrow{3.95}{2.8/\#6,3.3/Contactor,4.6/Digital Comp.,6.3/Electrical,7.6/Rs 25000,8.7/Rs 1.20M} \wfp{9.95}{3.95}{Approve} \wfb{10.98}{3.95}{Reject}
+  \node[wftxt, text=black!60, text width=8.8cm] at (2.7,2.6) {Only orders whose earlier levels are approved appear here. Level 3 shows only orders of the approver's own department. A person never sees an order he created.};
+\end{tikzpicture}
+\caption{Approvals screen (line manager, GM, department GM and CSCO). Each approver sees the orders waiting at his own level, with the department's remaining monthly budget, and approves or rejects them.}\label{fig:wf-appr}
+\end{figure}
+
+\begin{figure}[htbp]\centering
+\begin{tikzpicture}[scale=1.2, transform shape]
+  \wfshell{Dashboard,Indents,Purchase orders,Goods receipt,Items and stock,Reports}{4}{\wfuser{Rashid Mirza}{Store}{Stores}}
+  \wfhead{Goods receipt}{Inspect each delivery within the item's days.}
+  \wfdd{5.9}{5.95}{1.9}{All receipts} \wfb{7.95}{5.95}{Post overdue} \wfp{9.75}{5.95}{Record delivery}
+  \wfthead{4.85}{2.8/PO,3.4/GRN,4.0/Item,5.1/Supplier,6.5/Received,7.6/Accepted,8.8/Status,9.9/Action}
+  \wfrow{4.4}{2.8/\#5,3.4/1,4.0/Hyd. Oil,5.1/Metro Ind.,6.5/4,7.6/0}  \wfc{8.8}{4.4}{pending} \wfp{9.9}{4.4}{Confirm inspection}
+  \wfrow{3.95}{2.8/\#2,3.4/1,4.0/Bearing,5.1/Tech Parts,6.5/60,7.6/60}  \wfc{8.8}{3.95}{posted}
+  \wfmodal{5.4}{0.25}{11.6}{3.1}{Inspect delivery: PO \#5, GRN 1}
+  \node[wftxt, text=black!60] at (5.6,2.15) {Hydraulic Oil: 4 received.};
+  \wflabel{5.6}{1.7}{Accepted} \wfin{6.85}{1.7}{1.2}{4}
+  \node[wftxt] at (8.4,1.7) {Rejected (returned): 0};
+  \wfb{8.6}{0.6}{Cancel} \wfp{9.5}{0.6}{Confirm and post}
+\end{tikzpicture}
+\caption{Goods receipt screen (store). \emph{Record delivery} registers a delivery against a sent order; \emph{Confirm inspection} enters the accepted quantity (rejected is the rest) and posts the receipt, which increases stock. \emph{Post overdue} posts receipts whose inspection window has ended (BR10).}\label{fig:wf-grn}
+\end{figure}
+
+\begin{figure}[htbp]\centering
+\begin{tikzpicture}[scale=1.2, transform shape]
+  \wfshell{Dashboard,Indents,Purchase orders,Invoices,Items and stock,Reports}{4}{\wfuser{Zoya Malik}{Finance}{Finance}}
+  \wfhead{Invoices}{Book, verify, then pay.}
+  \wfdd{7.8}{5.95}{2.0}{All invoices} \wfp{10.1}{5.95}{Book invoice}
+  \wfthead{4.85}{2.8/Invoice,4.0/PO,4.6/Supplier,6.0/Amount,7.3/Status,8.6/Paid on,10.1/Action}
+  \wfrow{4.4}{2.8/INV-5001,4.0/\#5,4.6/Metro Ind.,6.0/Rs 44000,8.6/--}  \wfc{7.3}{4.4}{submitted} \wfp{10.1}{4.4}{Verify}
+  \wfrow{3.95}{2.8/INV-2001,4.0/\#2,4.6/Tech Parts,6.0/Rs 85000,8.6/--}  \wfc{7.3}{3.95}{verified} \wfp{10.1}{3.95}{Mark paid}
+  \wfrow{3.5}{2.8/INV-1001,4.0/\#1,4.6/Alpha Hw.,6.0/Rs 60000,8.6/02 Dec 2026}  \wfc{7.3}{3.5}{paid}
+  \wfmodal{5.6}{0.25}{11.6}{2.9}{Book invoice}
+  \wflabel{5.8}{2.05}{Order} \wfdd{6.8}{2.05}{4.6}{\#5 Hydraulic Oil}
+  \wflabel{5.8}{1.55}{Invoice no.} \wfin{7.1}{1.55}{1.6}{INV-5001} \wflabel{8.9}{1.55}{Amount} \wfin{9.8}{1.55}{1.7}{44000}
+  \wfb{8.8}{0.6}{Cancel} \wfp{9.7}{0.6}{Book invoice}
+\end{tikzpicture}
+\caption{Invoices screen (finance). Finance books an invoice against an order with accepted goods (the amount is suggested), verifies it, and then marks it paid; an invoice cannot be paid before it is verified (BR11).}\label{fig:wf-inv}
+\end{figure}
+
+\begin{figure}[htbp]\centering
+\begin{tikzpicture}[scale=1.2, transform shape]
+  \wfshell{Dashboard,Indents,Quotations,Purchase orders,Approvals,Goods receipt,Invoices,Items and stock,Suppliers,Departments,Employees,Reports}{9}{\wfuser{System Admin}{Administrator}{IT}}
+  \wfhead{Suppliers}{Only eligible suppliers can be used (BR3).}
+  \wfp{10.2}{5.95}{Add supplier}
+  \wfthead{4.85}{2.8/Supplier,4.9/FBR,5.5/Visited,6.5/Induction,7.7/Can be used,9.4/Actions}
+  \wfrow{4.4}{2.8/Metro Industrial,4.9/Yes,5.5/Yes}  \wfc{6.5}{4.4}{approved} \wfc{7.7}{4.4}{eligible} \wfb{9.4}{4.4}{Edit} \wfb{10.05}{4.4}{Delete}
+  \wfrow{3.95}{2.8/Quick Traders,4.9/No,5.5/No}  \wfc{6.5}{3.95}{pending} \wfc{7.7}{3.95}{not eligible} \wfb{9.4}{3.95}{Edit} \wfb{10.05}{3.95}{Delete}
+  \wfmodal{5.6}{0.25}{11.6}{3.1}{Add supplier}
+  \wflabel{5.8}{2.1}{Name} \wfin{6.5}{2.1}{2.2}{} \wflabel{8.9}{2.1}{Phone} \wfin{9.6}{2.1}{1.8}{}
+  \node[wftxt] at (5.8,1.6) {[ ] FBR registered\quad [ ] Visit done\quad Induction: pending $\vee$};
+  \wfb{8.6}{0.6}{Cancel} \wfp{9.5}{0.6}{Save supplier}
+\end{tikzpicture}
+\caption{Master data screens. Items and stock, Suppliers, Departments and Employees share this layout: a table with \emph{Edit} and \emph{Delete}, and an add/edit form. Items also has \emph{Issue stock} (store), Suppliers shows the eligibility chip, and Employees has a role and department list. The Suppliers screen is shown.}\label{fig:wf-master}
+\end{figure}
+
+\begin{figure}[htbp]\centering
+\begin{tikzpicture}[scale=1.2, transform shape]
+  \wfshell{Dashboard,Indents,Purchase orders,Goods receipt,Items and stock,Reports}{6}{\wfuser{Farhan Ali}{Dept coordinator}{Mechanical}}
+  \wfhead{Reports}{Live figures from the database views.}
+  \node[wfprim] at (2.7,5.05) {Supplier delivery}; \node[wfbtn] at (4.7,5.05) {Department spend};
+  \node[wfbtn] at (6.6,5.05) {Negotiation savings}; \node[wfbtn] at (8.7,5.05) {Overdue indents};
+  \wfthead{4.35}{2.8/Supplier,5.4/Orders,6.4/On time,7.4/Late,8.4/On-time share}
+  \wfrow{3.9}{2.8/Metro Industrial,5.4/3,6.4/2,7.4/1,8.4/66.7\%}
+  \wfrow{3.45}{2.8/Tech Parts,5.4/2,6.4/2,7.4/0,8.4/100\%}
+  \wfrow{3.0}{2.8/Alpha Hardware,5.4/1,6.4/0,7.4/1,8.4/0\%}
+\end{tikzpicture}
+\caption{Reports screen. Four tabs show supplier delivery performance, department spend against the monthly budget, negotiation savings against the 8\% target, and overdue indents. All are read-only.}\label{fig:wf-reports}
+\end{figure}
+
+\subsection{User Flow Diagram}
+Figure~\ref{fig:flow} shows the main user journey: one purchase from the indent to the paid invoice, with the role that performs each step. Each lane is a role. A rejection at any approval level stops the order and returns the indent to the \emph{quoted} state so that another order can be made (BR7). When an accepted delivery brings an item to its reorder level, the database raises a reorder indent, which starts the journey again (BR10).
+
+\begin{figure}[htbp]\centering
+\begin{tikzpicture}[x=1cm,y=1cm,>=stealth,
+  lane/.style={draw=black!40, fill=gray!6, minimum width=3.0cm, minimum height=0.55cm, font=\small\bfseries},
+  fstep/.style={draw, rounded corners=2pt, fill=blue!6, minimum width=2.7cm, minimum height=0.85cm, align=center, font=\footnotesize, inner sep=2pt},
+  rej/.style={draw, rounded corners=2pt, fill=red!8, align=center, font=\scriptsize, inner sep=2pt},
+  note/.style={align=center, font=\scriptsize\itshape, fill=white, inner sep=1.5pt}]
+  \foreach \n/\x in {Coordinator/1.5, Purchaser/4.6, Approvers/7.7, Store/10.8, Finance/13.9} {\node[lane] at (\x,0) {\n};}
+  \foreach \x in {1.5,4.6,7.7,10.8,13.9} {\draw[black!25, dashed] (\x,-0.3) -- (\x,-13.3);}
+  \node[fstep] (s1) at (1.5,-1.3) {1. Raise indent\\(item, quantity)};
+  \node[fstep] (s2) at (4.6,-2.9) {2. Add quotations\\and negotiate rates};
+  \node[fstep] (s3) at (4.6,-4.5) {3. Create purchase\\order (BR4, BR6)};
+  \node[fstep] (s4) at (7.7,-6.1) {4. Approve levels 1 to 4\\(LM, GM, Dept GM,\\CSCO)};
+  \node[fstep] (s5) at (4.6,-7.7) {5. Send order with\\delivery due date};
+  \node[fstep] (s6) at (10.8,-9.3) {6. Record delivery\\(part or full)};
+  \node[fstep] (s7) at (10.8,-10.9) {7. Confirm inspection\\accepted and rejected};
+  \node[fstep] (s8) at (13.9,-12.0) {8. Book invoice,\\verify, mark paid\\(BR11)};
+  \draw[->] (s1.south) |- (s2.west);
+  \draw[->] (s2) -- (s3);
+  \draw[->] (s3.east) -| (s4.north);
+  \draw[->] (s4.south) |- (s5.east);
+  \draw[->] (s5.east) -| ([xshift=-0.6cm]s6.north);
+  \draw[->] (s6) -- (s7);
+  \draw[->] (s7.east) -| ([xshift=0.6cm]s8.north);
+  \node[rej, text width=2.7cm] (r) at (11.4,-6.1) {Rejected at any level: order stops, indent returns to \emph{quoted}};
+  \draw[->, dashed, red!60!black] (s4.east) -- (r.west);
+  \node[note, text width=2.9cm] at (10.8,-12.3) {Auto-post if the user does not confirm within the inspection days (BR10)};
+  \node[note, text width=2.9cm] at (1.5,-4.6) {Stock reaches the reorder level: a reorder indent is raised and the journey starts again (BR10)};
+  \node[note, text width=2.9cm] at (1.5,-8.4) {Login first: the role decides which screens and buttons are shown};
+\end{tikzpicture}
+\caption{User-flow diagram of the main journey from indent to paid invoice, by role.}\label{fig:flow}
+\end{figure}
+
+
+% ============================================================
+\section{Screen-by-Screen Functionality and SQL Queries}
+For every screen this section gives its purpose, the actions a user can take and how the user navigates to and from it, followed by the SQL statements the application sends to PostgreSQL with their purpose and the CRUD operation they perform. The SQL statements are taken directly from the code (\texttt{src/queries.js}). \texttt{\$1}, \texttt{\$2}, \ldots\ are the values supplied by the user or by the logged-in employee. Statements of the form \texttt{SELECT sp\_\ldots} call a stored procedure written by the database team; the triggers described in Section~5 run inside them.
+
+The table below summarises which operations each screen performs.
+
+% Generated by scripts/export_queries.js - do not edit by hand
+\begin{center}\small
+\begin{tabular}{l c c c c}
+\toprule
+\textbf{Screen} & \textbf{Create} & \textbf{Read} & \textbf{Update} & \textbf{Delete}\\
+\midrule
+Login & -- & Yes & -- & -- \\
+Dashboard & -- & Yes & -- & -- \\
+Departments & Yes & Yes & Yes & Yes \\
+Employees & Yes & Yes & Yes & Yes \\
+Items and Stock & Yes & Yes & Yes & Yes \\
+Suppliers & Yes & Yes & Yes & Yes \\
+Indents & Yes & Yes & Yes & Yes \\
+Quotations & Yes & Yes & Yes & Yes \\
+Purchase Orders & Yes & Yes & Yes & -- \\
+Approvals & -- & Yes & Yes & -- \\
+Goods Receipt & Yes & Yes & Yes & -- \\
+Invoices & Yes & Yes & Yes & -- \\
+Reports & -- & Yes & -- & -- \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\subsection{Login screen}
+\paragraph{Purpose.} Identify the employee who is using the system. Access needs an e-mail and password; only a bcrypt hash of the password is stored.
+\paragraph{User actions.} Enter e-mail and password and press Sign in. A wrong e-mail or password shows the same message in a red box.
+\paragraph{Navigation.} Every other page redirects here when nobody is signed in. After a successful login the user goes to the Dashboard. \emph{Sign out}, at the bottom of the left menu, returns to this screen.
+\paragraph{CRUD operations.} Read.
+\paragraph{SQL queries.}
+
+\medskip\noindent\textbf{login (Read).} Find the employee (with role and department) after checking e-mail and password.
+\begin{lstlisting}
+SELECT e.employee_id, e.name, e.role, e.email, e.dept_id, d.name AS department
+FROM employee e JOIN department d ON d.dept_id = e.dept_id
+WHERE lower(e.email) = lower($1) AND e.password_hash = crypt($2, e.password_hash)
+\end{lstlisting}
+
+\medskip\noindent\textbf{employeeById (Read).} Load the logged-in employee on every request (role check).
+\begin{lstlisting}
+SELECT e.employee_id, e.name, e.role, e.email, e.dept_id, d.name AS department
+FROM employee e JOIN department d ON d.dept_id = e.dept_id
+WHERE e.employee_id = $1
+\end{lstlisting}
+
+\subsection{Dashboard screen}
+\paragraph{Purpose.} Give each user a one-glance view of the work waiting at every stage of the purchase flow.
+\paragraph{User actions.} Read the seven counters: indents waiting, orders in approval, approved orders ready to send, orders awaiting delivery, receipts waiting for inspection, items at or below reorder level, and unpaid invoices. Click a card to open the screen where that work is done.
+\paragraph{Navigation.} Opened after login and from the first menu item. The cards lead to Indents, Purchase orders (three cards), Goods receipt, Items and stock, and Invoices.
+\paragraph{CRUD operations.} Read.
+\paragraph{SQL queries.}
+
+\medskip\noindent\textbf{dashboard (Read).} Counts of work waiting at each stage of the purchase flow.
+\begin{lstlisting}
+SELECT
+  (SELECT COUNT(*) FROM indent WHERE status IN ('open','quoted'))              AS open_indents,
+  (SELECT COUNT(*) FROM purchase_order WHERE status = 'in_approval')           AS pos_in_approval,
+  (SELECT COUNT(*) FROM purchase_order WHERE status = 'approved')              AS ready_to_send,
+  (SELECT COUNT(*) FROM purchase_order WHERE status IN ('sent','partial'))     AS awaiting_delivery,
+  (SELECT COUNT(*) FROM v_pending_inspection)                                  AS pending_inspection,
+  (SELECT COUNT(*) FROM v_low_stock)                                           AS low_stock_items,
+  (SELECT COUNT(*) FROM invoice WHERE status <> 'paid')                        AS unpaid_invoices
+\end{lstlisting}
+
+\subsection{Departments screen}
+\paragraph{Purpose.} Maintain the departments and the monthly budget that the department General Manager checks before approving an order (BR1).
+\paragraph{User actions.} View departments; \emph{Add department} (name and monthly budget); \emph{Edit}; \emph{Delete}. Deleting a department that still has employees is refused by the database and its message is shown (a related-record error).
+\paragraph{Navigation.} Reached from the left menu by the administrator only. Departments are chosen again on the Employees screen.
+\paragraph{CRUD operations.} Read, Create, Update, Delete.
+\paragraph{SQL queries.}
+
+\medskip\noindent\textbf{deptList (Read).} List departments with monthly budget.
+\begin{lstlisting}
+SELECT * FROM department ORDER BY dept_id
+\end{lstlisting}
+
+\medskip\noindent\textbf{deptCreate (Create).} Add a department.
+\begin{lstlisting}
+INSERT INTO department (name, monthly_budget) VALUES ($1, $2) RETURNING *
+\end{lstlisting}
+
+\medskip\noindent\textbf{deptUpdate (Update).} Change department name or monthly budget.
+\begin{lstlisting}
+UPDATE department SET name = COALESCE($2, name), monthly_budget = COALESCE($3, monthly_budget)
+WHERE dept_id = $1 RETURNING *
+\end{lstlisting}
+
+\medskip\noindent\textbf{deptDelete (Delete).} Delete a department that has no employees.
+\begin{lstlisting}
+DELETE FROM department WHERE dept_id = $1 RETURNING dept_id
+\end{lstlisting}
+
+\subsection{Employees screen}
+\paragraph{Purpose.} Maintain the employees and their roles. The role decides which menu items and buttons a person gets after login.
+\paragraph{User actions.} View employees with role and department; \emph{Add employee} (name, e-mail, role, department); \emph{Edit}; \emph{Delete}. An e-mail that is already used is refused (unique constraint), and an employee with history cannot be deleted.
+\paragraph{Navigation.} Reached from the left menu by the administrator only. The department list comes from the Departments screen.
+\paragraph{CRUD operations.} Read, Create, Update, Delete.
+\paragraph{SQL queries.}
+
+\medskip\noindent\textbf{empList (Read).} List employees with their department.
+\begin{lstlisting}
+SELECT e.employee_id, e.dept_id, e.name, e.role, e.email, d.name AS department FROM employee e
+JOIN department d ON d.dept_id = e.dept_id ORDER BY e.employee_id
+\end{lstlisting}
+
+\medskip\noindent\textbf{empCreate (Create).} Add an employee with a role.
+\begin{lstlisting}
+INSERT INTO employee (dept_id, name, role, email, password_hash)
+VALUES ($1, $2, $3, $4, crypt($5, gen_salt('bf'))) RETURNING employee_id, dept_id, name, role, email
+\end{lstlisting}
+
+\medskip\noindent\textbf{empUpdate (Update).} Change department, name, role or e-mail.
+\begin{lstlisting}
+UPDATE employee SET dept_id = COALESCE($2, dept_id), name = COALESCE($3, name),
+  role = COALESCE($4, role), email = COALESCE($5, email),
+  password_hash = COALESCE(crypt($6::text, gen_salt('bf')), password_hash)
+WHERE employee_id = $1 RETURNING employee_id, dept_id, name, role, email
+\end{lstlisting}
+
+\medskip\noindent\textbf{empDelete (Delete).} Delete an employee with no history.
+\begin{lstlisting}
+DELETE FROM employee WHERE employee_id = $1 RETURNING employee_id
+\end{lstlisting}
+
+\subsection{Items and Stock screen}
+\paragraph{Purpose.} Show every item with its stock, reorder level and inspection days, and flag items at or below the reorder level. Stock changes only through goods receipts and issues, never by editing the quantity.
+\paragraph{User actions.} All roles can view. The purchaser, store and administrator can \emph{Add item} and \emph{Edit}. The store can \emph{Issue stock}; when the stock reaches the reorder level the database raises a reorder indent (BR10). The administrator can \emph{Delete} an item that was never requested.
+\paragraph{Navigation.} Opened from the left menu or from the Dashboard card for low-stock items. Items are chosen again when an indent is raised.
+\paragraph{CRUD operations.} Read, Create, Update, Delete.
+\paragraph{SQL queries.}
+
+\medskip\noindent\textbf{itemList (Read).} List items with stock and a low-stock flag.
+\begin{lstlisting}
+SELECT *, (reorder_level > 0 AND stock_qty <= reorder_level) AS low_stock
+FROM item ORDER BY item_id
+\end{lstlisting}
+
+\medskip\noindent\textbf{itemCreate (Create).} Add an item.
+\begin{lstlisting}
+INSERT INTO item (name, specs, unit, stock_qty, reorder_level, inspection_days)
+VALUES ($1, $2, $3, COALESCE($4, 0), COALESCE($5, 0), COALESCE($6, 1)) RETURNING *
+\end{lstlisting}
+
+\medskip\noindent\textbf{itemUpdate (Update).} Change item details (stock changes only through receipts and issues).
+\begin{lstlisting}
+UPDATE item SET name = COALESCE($2, name), specs = COALESCE($3, specs), unit = COALESCE($4, unit),
+  reorder_level = COALESCE($5, reorder_level), inspection_days = COALESCE($6, inspection_days)
+WHERE item_id = $1 RETURNING *
+\end{lstlisting}
+
+\medskip\noindent\textbf{itemDelete (Delete).} Delete an item that was never requested.
+\begin{lstlisting}
+DELETE FROM item WHERE item_id = $1 RETURNING item_id
+\end{lstlisting}
+
+\medskip\noindent\textbf{itemIssue (Update).} Issue stock from the store (procedure sp\_\allowbreak issue\_\allowbreak item; may trigger a reorder indent).
+\begin{lstlisting}
+SELECT sp_issue_item($1, $2)
+\end{lstlisting}
+
+\medskip\noindent\textbf{lowStock (Read).} Items at or below their reorder level (view v\_\allowbreak low\_\allowbreak stock).
+\begin{lstlisting}
+SELECT * FROM v_low_stock ORDER BY name
+\end{lstlisting}
+
+\subsection{Suppliers screen}
+\paragraph{Purpose.} Keep the supplier master data and show whether each supplier may be used: FBR registered, physically visited and approved at induction (BR3).
+\paragraph{User actions.} The purchaser and administrator can \emph{Add supplier} and \emph{Edit} details. The line manager, the CSCO and the administrator, who sign the induction, can set the induction status to pending, approved or blocked. The administrator can \emph{Delete} a supplier that never quoted. The \emph{Can be used} chip shows the result of the eligibility rule.
+\paragraph{Navigation.} Reached from the left menu by the purchaser, line manager, CSCO and administrator. Only eligible suppliers appear as choices on the Quotations screen.
+\paragraph{CRUD operations.} Read, Create, Update, Delete.
+\paragraph{SQL queries.}
+
+\medskip\noindent\textbf{supList (Read).} List suppliers with eligibility status.
+\begin{lstlisting}
+SELECT *, (fbr_registered AND visit_done AND induction_status = 'approved') AS eligible
+FROM supplier ORDER BY supplier_id
+\end{lstlisting}
+
+\medskip\noindent\textbf{supCreate (Create).} Add a new supplier (induction starts as pending).
+\begin{lstlisting}
+INSERT INTO supplier (name, phone, address, fbr_registered, visit_done, induction_status)
+VALUES ($1, $2, $3, COALESCE($4, FALSE), COALESCE($5, FALSE), COALESCE($6, 'pending')) RETURNING *
+\end{lstlisting}
+
+\medskip\noindent\textbf{supUpdate (Update).} Update supplier details, FBR, visit or induction status.
+\begin{lstlisting}
+UPDATE supplier SET name = COALESCE($2, name), phone = COALESCE($3, phone), address = COALESCE($4, address),
+  fbr_registered = COALESCE($5, fbr_registered), visit_done = COALESCE($6, visit_done),
+  induction_status = COALESCE($7, induction_status)
+WHERE supplier_id = $1 RETURNING *
+\end{lstlisting}
+
+\medskip\noindent\textbf{supDelete (Delete).} Delete a supplier that never quoted.
+\begin{lstlisting}
+DELETE FROM supplier WHERE supplier_id = $1 RETURNING supplier_id
+\end{lstlisting}
+
+\subsection{Indents screen}
+\paragraph{Purpose.} Raise and follow purchase requests (indents). A coordinator sees the indents of his own department; other roles see all indents.
+\paragraph{User actions.} Filter by status. The coordinator can \emph{New indent} (item and quantity), \emph{Edit} the quantity, or \emph{Withdraw} his own open indent that has no quotations. The purchaser, line manager, CSCO and administrator can \emph{Reject} an open or quoted indent that has no live order. Clicking the item name opens the indent with its quotations and the savings against the 8\% target.
+\paragraph{Navigation.} Opened from the left menu or the Dashboard. After an indent is raised, the purchaser continues on the Quotations screen.
+\paragraph{CRUD operations.} Read, Create, Update, Delete.
+\paragraph{SQL queries.}
+
+\medskip\noindent\textbf{indentList (Read).} List indents with item, requester, department, quotation count and ordered quantity.
+\begin{lstlisting}
+SELECT i.indent_id, i.item_id, it.name AS item, it.unit, i.qty, i.type, i.status, i.created_on,
+       r.name AS requested_by_name, d.name AS department,
+       (SELECT COUNT(*) FROM quotation q WHERE q.indent_id = i.indent_id) AS quotation_count,
+       COALESCE((SELECT SUM(p.qty) FROM purchase_order p
+                  WHERE p.indent_id = i.indent_id AND p.status NOT IN ('rejected','cancelled')), 0) AS ordered_qty
+FROM indent i
+JOIN item it ON it.item_id = i.item_id
+JOIN employee r ON r.employee_id = i.requested_by
+JOIN department d ON d.dept_id = r.dept_id
+WHERE ($1::text IS NULL OR i.status = $1)
+  AND ($2::int  IS NULL OR r.dept_id = $2)
+ORDER BY i.created_on DESC, i.indent_id DESC
+\end{lstlisting}
+
+\medskip\noindent\textbf{indentGet (Read).} Open one indent.
+\begin{lstlisting}
+SELECT i.indent_id, i.item_id, it.name AS item, it.unit, i.qty, i.type, i.status, i.created_on,
+       r.name AS requested_by_name, d.name AS department,
+       COALESCE((SELECT SUM(p.qty) FROM purchase_order p
+                  WHERE p.indent_id = i.indent_id AND p.status NOT IN ('rejected','cancelled')), 0) AS ordered_qty
+FROM indent i
+JOIN item it ON it.item_id = i.item_id
+JOIN employee r ON r.employee_id = i.requested_by
+JOIN department d ON d.dept_id = r.dept_id
+WHERE i.indent_id = $1
+\end{lstlisting}
+
+\medskip\noindent\textbf{indentCreate (Create).} Raise an indent (trigger T1 allows only a coordinator, BR2).
+\begin{lstlisting}
+INSERT INTO indent (item_id, requested_by, qty, type)
+VALUES ($1, $2, $3, COALESCE($4, 'new')) RETURNING *
+\end{lstlisting}
+
+\medskip\noindent\textbf{indentUpdate (Update).} Change the quantity of the requester's own open indent.
+\begin{lstlisting}
+UPDATE indent SET qty = $2
+WHERE indent_id = $1 AND status = 'open' AND requested_by = $3 RETURNING *
+\end{lstlisting}
+
+\medskip\noindent\textbf{indentDelete (Delete).} Withdraw an open indent that has no quotations.
+\begin{lstlisting}
+DELETE FROM indent
+WHERE indent_id = $1 AND status = 'open' AND requested_by = $2
+  AND NOT EXISTS (SELECT 1 FROM quotation q WHERE q.indent_id = indent.indent_id)
+RETURNING indent_id
+\end{lstlisting}
+
+\medskip\noindent\textbf{indentReject (Update).} Reject an indent that has no live purchase order.
+\begin{lstlisting}
+UPDATE indent SET status = 'rejected'
+WHERE indent_id = $1 AND status IN ('open','quoted')
+  AND NOT EXISTS (SELECT 1 FROM purchase_order p
+                   WHERE p.indent_id = indent.indent_id AND p.status NOT IN ('rejected','cancelled'))
+RETURNING *
+\end{lstlisting}
+
+\subsection{Quotations screen}
+\paragraph{Purpose.} Collect one quotation per supplier for an indent, record the discount and negotiated rate, and create the purchase order from the chosen quotation (BR4 to BR6).
+\paragraph{User actions.} The purchaser picks an indent, then \emph{Add quotation} (only eligible suppliers who have not yet quoted can be chosen), \emph{Edit rates}, \emph{Remove} (not after selection), or \emph{Create order} for a quotation that has a negotiated rate. The form shows the order value and how many quotations it needs. Other roles can view.
+\paragraph{Navigation.} Reached from the left menu. After \emph{Create order} the new purchase order appears on the Purchase orders screen and in the first approver's Approvals list.
+\paragraph{CRUD operations.} Read, Create, Update, Delete.
+\paragraph{SQL queries.}
+
+\medskip\noindent\textbf{indentQuotations (Read).} Quotations of one indent with supplier name and savings against the 8\% KPI.
+\begin{lstlisting}
+SELECT q.indent_id, q.supplier_id, s.name AS supplier, q.rfq_no, q.quoted_rate, q.discount,
+       q.negotiated_rate, q.is_selected, q.quoted_on, n.savings_pct, n.meets_kpi
+FROM quotation q
+JOIN supplier s ON s.supplier_id = q.supplier_id
+LEFT JOIN v_negotiation_savings n ON n.indent_id = q.indent_id AND n.rfq_no = q.rfq_no
+WHERE q.indent_id = $1 ORDER BY q.quoted_rate
+\end{lstlisting}
+
+\medskip\noindent\textbf{quotationCreate (Create).} Record one supplier quotation (triggers T2 and T3 check eligibility and update the indent).
+\begin{lstlisting}
+INSERT INTO quotation (indent_id, supplier_id, rfq_no, quoted_rate, discount, negotiated_rate)
+VALUES ($1::int, $2::int, COALESCE($3, 'RFQ-' || $1::text || '-' || $2::text), $4, COALESCE($5, 0), $6)
+RETURNING *
+\end{lstlisting}
+
+\medskip\noindent\textbf{quotationUpdate (Update).} Enter discount and negotiated rate (not after the quotation is selected).
+\begin{lstlisting}
+UPDATE quotation SET quoted_rate = COALESCE($3, quoted_rate), discount = COALESCE($4, discount),
+  negotiated_rate = COALESCE($5, negotiated_rate)
+WHERE indent_id = $1 AND supplier_id = $2 AND NOT is_selected RETURNING *
+\end{lstlisting}
+
+\medskip\noindent\textbf{quotationDelete (Delete).} Remove a quotation that was not selected.
+\begin{lstlisting}
+DELETE FROM quotation WHERE indent_id = $1 AND supplier_id = $2 AND NOT is_selected
+RETURNING indent_id, supplier_id
+\end{lstlisting}
+
+\subsection{Purchase Orders screen}
+\paragraph{Purpose.} Follow every order from approval to delivery and payment in one place.
+\paragraph{User actions.} Filter by status; click an order number to see its four approval levels, goods receipts and invoices. The purchaser can \emph{Send to supplier} for a fully approved order after entering the delivery due date (15 days is the usual target, 25 the limit, BR8). The CSCO can \emph{Cancel order}.
+\paragraph{Navigation.} Opened from the left menu, from the Dashboard, and after an order is created. Deliveries continue on Goods receipt and billing on Invoices.
+\paragraph{CRUD operations.} Read, Create, Update.
+\paragraph{SQL queries.}
+
+\medskip\noindent\textbf{poList (Read).} List purchase orders with progress (view v\_\allowbreak po\_\allowbreak summary).
+\begin{lstlisting}
+SELECT * FROM v_po_summary
+WHERE ($1::text IS NULL OR status = $1) AND ($2::text IS NULL OR department = $2)
+ORDER BY po_id DESC
+\end{lstlisting}
+
+\medskip\noindent\textbf{poGet (Read).} Open one purchase order.
+\begin{lstlisting}
+SELECT * FROM v_po_summary WHERE po_id = $1
+\end{lstlisting}
+
+\medskip\noindent\textbf{poApprovals (Read).} The four approval levels of an order.
+\begin{lstlisting}
+SELECT a.level,
+       CASE a.level WHEN 1 THEN 'Line Manager' WHEN 2 THEN 'General Manager'
+                    WHEN 3 THEN 'Department GM' ELSE 'CSCO' END AS level_name,
+       a.status, e.name AS approver, a.acted_on
+FROM po_approval a LEFT JOIN employee e ON e.employee_id = a.approver_id
+WHERE a.po_id = $1 ORDER BY a.level
+\end{lstlisting}
+
+\medskip\noindent\textbf{poReceipts (Read).} Goods receipts of an order.
+\begin{lstlisting}
+SELECT g.po_id, g.grn_seq, g.received_qty, g.accepted_qty, g.rejected_qty, g.received_on,
+       g.inspection_due_on, g.status, e.name AS confirmed_by_name
+FROM goods_receipt g LEFT JOIN employee e ON e.employee_id = g.confirmed_by
+WHERE g.po_id = $1 ORDER BY g.grn_seq
+\end{lstlisting}
+
+\medskip\noindent\textbf{poInvoices (Read).} Invoices of an order.
+\begin{lstlisting}
+SELECT v.po_id, v.invoice_no, v.amount, v.invoice_date, v.status, v.paid_on, e.name AS booked_by_name
+FROM invoice v JOIN employee e ON e.employee_id = v.booked_by
+WHERE v.po_id = $1 ORDER BY v.invoice_date, v.invoice_no
+\end{lstlisting}
+
+\medskip\noindent\textbf{poCreate (Create).} Create an order from the chosen quotation (procedure sp\_\allowbreak create\_\allowbreak po).
+\begin{lstlisting}
+SELECT sp_create_po($1, $2, $3, $4) AS po_id
+\end{lstlisting}
+
+\medskip\noindent\textbf{poSend (Update).} Send a fully approved order with its delivery due date (sp\_\allowbreak send\_\allowbreak po).
+\begin{lstlisting}
+SELECT sp_send_po($1, $2)
+\end{lstlisting}
+
+\medskip\noindent\textbf{poCancel (Update).} Cancel an order (sp\_\allowbreak cancel\_\allowbreak po, CSCO only).
+\begin{lstlisting}
+SELECT sp_cancel_po($1, $2)
+\end{lstlisting}
+
+\subsection{Approvals screen}
+\paragraph{Purpose.} Let each approver act on the orders waiting at his own level: line manager, General Manager, department General Manager and CSCO (BR7).
+\paragraph{User actions.} View the orders waiting for the user's level, with the department's monthly budget and the amount left (BR1); \emph{Approve} or \emph{Reject}. An order appears only after the earlier levels approved it, the department GM sees only his own department's orders, and nobody sees an order he created. A rejection stops the order and the indent returns to the quoted state.
+\paragraph{Navigation.} Shown in the menu of the four approver roles only. After the last approval the order is ready to send on the Purchase orders screen.
+\paragraph{CRUD operations.} Read, Update.
+\paragraph{SQL queries.}
+
+\medskip\noindent\textbf{pendingApprovals (Read).} Orders waiting for the logged-in approver's level.
+\begin{lstlisting}
+SELECT p.po_id, a.level, it.name AS item, s.name AS supplier, d.name AS department,
+       p.qty, p.rate, p.qty * p.rate AS po_value, p.po_date
+FROM po_approval a
+JOIN purchase_order p ON p.po_id = a.po_id
+JOIN indent i ON i.indent_id = p.indent_id
+JOIN item it ON it.item_id = i.item_id
+JOIN supplier s ON s.supplier_id = p.supplier_id
+JOIN employee r ON r.employee_id = i.requested_by
+JOIN department d ON d.dept_id = r.dept_id
+WHERE p.status = 'in_approval' AND a.status = 'pending' AND a.level = $1
+  AND NOT EXISTS (SELECT 1 FROM po_approval b
+                   WHERE b.po_id = a.po_id AND b.level < a.level AND b.status <> 'approved')
+  AND (a.level <> 3 OR r.dept_id = $2)
+  AND p.created_by <> $3
+ORDER BY p.po_date, p.po_id
+\end{lstlisting}
+
+\medskip\noindent\textbf{poApprove (Update).} Approve or reject one level (sp\_\allowbreak approve\_\allowbreak po; triggers T7 and T8 enforce order, role and budget).
+\begin{lstlisting}
+SELECT sp_approve_po($1, $2, $3, $4)
+\end{lstlisting}
+
+\subsection{Goods Receipt screen}
+\paragraph{Purpose.} Record deliveries (full or partial) and confirm their inspection so that accepted goods reach stock (BR9, BR10).
+\paragraph{User actions.} The store can \emph{Record delivery} against a sent order and \emph{Post overdue} to post receipts whose inspection window has ended. The store or coordinator can \emph{Confirm inspection} by entering the accepted quantity; the rejected quantity is the rest. Confirmation posts the receipt and increases stock.
+\paragraph{Navigation.} Reached from the left menu or the Dashboard card for pending inspection. When goods are accepted, the order can be billed on the Invoices screen.
+\paragraph{CRUD operations.} Read, Create, Update.
+\paragraph{SQL queries.}
+
+\medskip\noindent\textbf{receiptList (Read).} List goods receipts with item and supplier.
+\begin{lstlisting}
+SELECT g.po_id, g.grn_seq, it.name AS item, s.name AS supplier, g.received_qty, g.accepted_qty,
+       g.rejected_qty, g.received_on, g.inspection_due_on, g.status
+FROM goods_receipt g
+JOIN purchase_order p ON p.po_id = g.po_id
+JOIN indent i ON i.indent_id = p.indent_id
+JOIN item it ON it.item_id = i.item_id
+JOIN supplier s ON s.supplier_id = p.supplier_id
+WHERE ($1::text IS NULL OR g.status = $1)
+ORDER BY g.po_id DESC, g.grn_seq DESC
+\end{lstlisting}
+
+\medskip\noindent\textbf{pendingInspection (Read).} Receipts waiting for inspection (view v\_\allowbreak pending\_\allowbreak inspection).
+\begin{lstlisting}
+SELECT * FROM v_pending_inspection ORDER BY days_left, po_id
+\end{lstlisting}
+
+\medskip\noindent\textbf{receiptCreate (Create).} Record a delivery against a sent order (sp\_\allowbreak receive\_\allowbreak goods; trigger T9 sets number and inspection date).
+\begin{lstlisting}
+SELECT sp_receive_goods($1, $2, COALESCE($3::date, CURRENT_DATE)) AS grn_seq
+\end{lstlisting}
+
+\medskip\noindent\textbf{receiptConfirm (Update).} Confirm inspection: accepted and rejected quantity (sp\_\allowbreak confirm\_\allowbreak receipt; trigger T11 updates stock and PO status).
+\begin{lstlisting}
+SELECT sp_confirm_receipt($1, $2, $3, $4, $5)
+\end{lstlisting}
+
+\medskip\noindent\textbf{receiptAutoPost (Update).} Post receipts whose inspection window has ended (sp\_\allowbreak auto\_\allowbreak post\_\allowbreak receipts).
+\begin{lstlisting}
+SELECT sp_auto_post_receipts() AS posted
+\end{lstlisting}
+
+\subsection{Invoices screen}
+\paragraph{Purpose.} Book the supplier's invoice against accepted goods, verify it and mark it paid (BR11).
+\paragraph{User actions.} Finance can \emph{Book invoice} (order, unique invoice number, amount; the amount is suggested from the accepted quantity), then \emph{Verify}, then \emph{Mark paid}. An invoice cannot be paid before it is verified. The purchaser, CSCO and administrator can view.
+\paragraph{Navigation.} Reached from the left menu or the Dashboard card for unpaid invoices. This is the last step of the journey.
+\paragraph{CRUD operations.} Read, Create, Update.
+\paragraph{SQL queries.}
+
+\medskip\noindent\textbf{invoiceList (Read).} List invoices with supplier and item.
+\begin{lstlisting}
+SELECT v.po_id, v.invoice_no, v.amount, v.invoice_date, v.status, v.paid_on,
+       s.name AS supplier, it.name AS item, e.name AS booked_by_name
+FROM invoice v
+JOIN purchase_order p ON p.po_id = v.po_id
+JOIN supplier s ON s.supplier_id = p.supplier_id
+JOIN indent i ON i.indent_id = p.indent_id
+JOIN item it ON it.item_id = i.item_id
+JOIN employee e ON e.employee_id = v.booked_by
+WHERE ($1::text IS NULL OR v.status = $1)
+ORDER BY v.invoice_date DESC, v.po_id DESC
+\end{lstlisting}
+
+\medskip\noindent\textbf{invoiceBook (Create).} Book an invoice (sp\_\allowbreak book\_\allowbreak invoice; trigger T13 allows Finance only, accepted goods only).
+\begin{lstlisting}
+SELECT sp_book_invoice($1, $2, $3, $4, COALESCE($5::date, CURRENT_DATE))
+\end{lstlisting}
+
+\medskip\noindent\textbf{invoiceStatus (Update).} Verify, then pay an invoice (sp\_\allowbreak set\_\allowbreak invoice\_\allowbreak status; trigger T14 enforces the order).
+\begin{lstlisting}
+SELECT sp_set_invoice_status($1, $2, $3)
+\end{lstlisting}
+
+\subsection{Reports screen}
+\paragraph{Purpose.} Show management figures taken from the database views.
+\paragraph{User actions.} Switch between four read-only tabs: supplier delivery performance (share of orders delivered on time), department spend against the monthly budget, negotiation savings against the 8\% target, and overdue indents.
+\paragraph{Navigation.} Opened from the left menu by every role; it has no further links.
+\paragraph{CRUD operations.} Read.
+\paragraph{SQL queries.}
+
+\medskip\noindent\textbf{repSupplierPerformance (Read).} Supplier delivery performance (view v\_\allowbreak supplier\_\allowbreak performance).
+\begin{lstlisting}
+SELECT * FROM v_supplier_performance ORDER BY on_time_pct DESC NULLS LAST, supplier
+\end{lstlisting}
+
+\medskip\noindent\textbf{repDepartmentSpend (Read).} Department spend against monthly budget (view v\_\allowbreak department\_\allowbreak spend).
+\begin{lstlisting}
+SELECT * FROM v_department_spend ORDER BY dept_id
+\end{lstlisting}
+
+\medskip\noindent\textbf{repNegotiation (Read).} Negotiation savings against the 8\% KPI (view v\_\allowbreak negotiation\_\allowbreak savings).
+\begin{lstlisting}
+SELECT * FROM v_negotiation_savings ORDER BY indent_id, savings_pct DESC
+\end{lstlisting}
+
+\medskip\noindent\textbf{repOverdueIndents (Read).} Indents waiting too long (view v\_\allowbreak overdue\_\allowbreak indents).
+\begin{lstlisting}
+SELECT * FROM v_overdue_indents ORDER BY days_waiting DESC
+\end{lstlisting}
+
+
+
+\section{Team Contributions}
+% Section 8 (Team Contributions): Muzamil Sajjad's paragraph.
+% Paste it into the shared Team Contributions section next to Umair's and Ajeet's.
+
+\subsection*{Muzamil Sajjad (29350): Database}
+\paragraph{Responsibility.} The PostgreSQL database: its structure and constraints, the business rules inside it, the sample data, and the database part of the report.
+
+\paragraph{Completed work.}
+\begin{itemize}
+ \item Wrote the DDL script \texttt{procure\_to\_stock.sql}: ten tables with primary keys, foreign keys (including the composite key from purchase order to quotation), unique and check constraints, and ten indexes. Employee e-mail uniqueness is case-insensitive. The script can be run again at any time.
+ \item Implemented the fourteen triggers that enforce the business rules BR1 to BR12 (roles, supplier eligibility, minimum quotations, four-level approval and budget check, inspection window and automatic posting, stock update and reorder, invoice control).
+ \item Wrote the ten stored procedures that the backend calls for every step of the purchase flow, the two helper functions, and the seven views used by the dashboards and reports.
+ \item Prepared the sample data (fictional employees, items, suppliers and four orders in different stages) and the test script \texttt{test\_rules.sql} with 40 checks that try to break each rule.
+ \item Report: Section 5 (relational schema, normalization up to 3NF, DDL and constraints, stored procedures, triggers, views, sample data and testing), and this section.
+\end{itemize}
+
+\paragraph{Shared with the team.} Final testing of the complete flow, the demo video and packaging of the submission.
+
+% Section 8 (Team Contributions): Muhammad Umair's paragraph.
+% Paste it into the shared Team Contributions section next to Muzamil's and Ajeet's.
+
+\subsection*{Muhammad Umair (29341): Backend}
+\paragraph{Responsibility.} The server side of the application: the REST API between the React screens and the PostgreSQL database, every SQL query the application uses, and the report text about them.
+
+\paragraph{Completed work.}
+\begin{itemize}
+ \item Built the REST API with Node.js, Express and the \texttt{pg} driver. It covers the whole purchase flow (indent, quotation, purchase order, four-level approval, goods receipt and inspection, invoice, stock) and the maintenance of departments, employees, items and suppliers.
+ \item Connected the API to the stored procedures, triggers and views written by Muzamil. The API calls one procedure per action and returns the database's business-rule messages (BR codes) unchanged, so the rules exist in one place only.
+ \item Kept every SQL statement in one module (\texttt{src/queries.js}), all with bound parameters. The report's Section~7 is generated from this file, so the report and the code cannot disagree.
+ \item Added login by employee, role checks in the API in addition to the database triggers, readable error messages for database errors, and an hourly job that posts receipts after their inspection window (BR10).
+ \item Tested the backend: ran Muzamil's rule tests (40 passed) and wrote an end-to-end API test of 39 checks that takes one purchase from indent to paid invoice and tries to break the rules. Wrote the API guide used by Ajeet's frontend.
+ \item Packaged the backend and Ajeet's frontend into one code ZIP with setup instructions.
+ \item Report: Section~6 (framework, connection to PostgreSQL, error handling, API endpoint table) and the SQL queries and CRUD operations of every screen in Section~7. In Milestone~1: the relational schema (with Ajeet) and the comparison of existing systems.
+\end{itemize}
+
+\paragraph{Shared with the team.} Final testing of the complete flow, the demo video and packaging of the submission.
+
+% Section 8 (Team Contributions): Ajeet Kumar's paragraph.
+% Paste it into the shared Team Contributions section next to Muzamil's and Umair's.
+
+\subsection*{Ajeet Kumar (30559): Frontend}
+\paragraph{Responsibility.} The user interface of the application: the React screens for every role, their connection to the Express API, the wireframes and flow diagram, and the screen-by-screen description in the report.
+
+\paragraph{Completed work.}
+\begin{itemize}
+ \item Built the React application (Vite and React Router) with all 13 screens: Login, Dashboard, Departments, Employees, Items and Stock, Suppliers, Indents, Quotations, Purchase Orders, Approvals, Goods Receipt, Invoices and Reports.
+ \item Wrote the API layer that sends every request to Umair's REST API with the login token, keeps the login session, and shows the database's business-rule messages (BR codes) unchanged to the user.
+ \item Implemented role-based menus and buttons, so each of the nine roles sees only the screens and actions it needs, following the interview finding that each department has its own screens.
+ \item Added guidance for the business rules on the screens: eligible suppliers only, the number of quotations an order needs, savings against the 8\% target, the department budget left on the approval screen, and the rejected quantity on the inspection form.
+ \item Tested the screens against the running backend with the sample logins, taking one purchase from an indent through four approvals, delivery, inspection and invoice to payment, and testing the administrator screens and a refused department delete.
+ \item Report: Section 6 (user interface design, role-menu table, ten wireframes and the user-flow diagram), the purpose, user actions and navigation of each screen in Section 7, and this section.
+\end{itemize}
+
+\paragraph{Shared with the team.} Final testing of the complete flow, the demo video and packaging of the submission.
+
+\end{document}
